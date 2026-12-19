@@ -1,0 +1,49 @@
+"""Scenario 4: metadata only (the default).
+
+Content capture is off (OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT unset or
+NO_CONTENT). The application supplies a description, but the emitter drops it,
+so the output holds IDs, the due date and references only: no free text.
+Run with OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=EVENT_ONLY to see the
+description appear. Prototype example only.
+"""
+
+import json
+import sys
+
+from commitment_examples.summarise import summarise
+from commitment_examples.telemetry import emit_commitment, invoke_agent, pipeline, print_header
+
+CONVERSATION = "conv-4"
+RECIPIENT = "cust-321"
+AGENT = "support-agent"
+
+TURN = {"at": "2026-12-15T16:00:00-05:00", "commitment_id": "C4", "message_id": "msg-401",
+        "response_id": "resp-401", "due_time": "2026-12-21",
+        "description": "send a replacement charger to the customer's home address",
+        "text": "I'll ship a replacement charger to 12 Elm Street by Monday."}
+
+
+def run(capture: str | None = None, echo=None) -> dict:
+    with pipeline(capture=capture, echo=echo) as p:
+        if echo:
+            print_header("scenario 4: metadata only", p, echo)
+        with invoke_agent(p, agent_name=AGENT, agent_id=None, conversation_id=CONVERSATION, at=TURN["at"]):
+            emit_commitment(
+                p,
+                at=TURN["at"],
+                commitment_id=TURN["commitment_id"],
+                due_time=TURN["due_time"],
+                recipient_reference=RECIPIENT,
+                message_id=TURN["message_id"],
+                description=TURN["description"],
+                response_id=TURN["response_id"],
+                conversation_id=CONVERSATION,
+                agent_name=AGENT,
+            )
+        return {"records": p.exported_records(), "spans": p.exported_spans(), "text": p.exported_text()}
+
+
+if __name__ == "__main__":
+    out = run(echo=sys.stdout)
+    print("# summary")
+    print(json.dumps(summarise(out["records"]), indent=2))

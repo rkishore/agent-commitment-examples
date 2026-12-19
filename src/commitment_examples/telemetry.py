@@ -1,0 +1,267 @@
+"""OpenTelemetry wiring and the explicit `gen_ai.commitment` emitter.
+
+Prototype for issue #866 (open-telemetry/semantic-conventions-genai).
+Names follow the provisional SPEC (development stability, not adopted).
+
+There is no detector here. The application already knows that a message holds
+a commitment and calls `emit_commitment` for it.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import IO, Iterator
+
+from opentelemetry import trace
+from opentelemetry.logs import Logger, SeverityNumber
+from opentelemetry.sdk.logs import LoggerProvider, ReadableLogRecord
+from opentelemetry.sdk.logs.export import (
+    ConsoleLogRecordExporter,
+    SimpleLogRecordProcessor,
+)
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+
+# ---- Names (SPEC.md section 3; verbatim) -----------------------------------
+
+COMMITMENT_EVENT = "gen_ai.commitment"
+COMMITMENT_ID = "gen_ai.commitment.id"
+COMMITMENT_DUE_TIME = "gen_ai.commitment.due_time"
+COMMITMENT_RECIPIENT_REFERENCE = "gen_ai.commitment.recipient.reference"
+COMMITMENT_MESSAGE_ID = "gen_ai.commitment.message.id"
+COMMITMENT_DESCRIPTION = "gen_ai.commitment.description"
+
+# Reused from PR #844 (branch pr-844, 5955a9b) and the GenAI registry.
+AUTHORIZATION_DECISION_EVENT = "gen_ai.authorization.decision"
+AUTHORIZATION_DECISION_ID = "gen_ai.authorization.decision.id"
+AUTHORIZATION_DECISION_OUTCOME = "gen_ai.authorization.decision.outcome"
+AUTHORIZATION_DECIDER_TYPE = "gen_ai.authorization.decider.type"
+RESPONSE_ID = "gen_ai.response.id"
+CONVERSATION_ID = "gen_ai.conversation.id"
+AGENT_ID = "gen_ai.agent.id"
+AGENT_NAME = "gen_ai.agent.name"
+OPERATION_NAME = "gen_ai.operation.name"
+TOOL_NAME = "gen_ai.tool.name"
+TOOL_CALL_ID = "gen_ai.tool.call.id"
+
+# ---- Content capture (docs/README.md "Content capture configuration") -------
+
+CAPTURE_CONTENT_ENV = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT"
+CAPTURE_VALUES = {"NO_CONTENT", "SPAN_ONLY", "EVENT_ONLY", "SPAN_AND_EVENT"}
+
+
+def capture_content_mode(value: str | None = None) -> str:
+    """Return the content capture mode. Default NO_CONTENT.
+
+    Parsed case-insensitively, as the repo's docs say. Unknown values fall
+    back to NO_CONTENT (fail closed).
+    """
+    raw = value if value is not None else os.environ.get(CAPTURE_CONTENT_ENV, "")
+    mode = raw.strip().upper()
+    return mode if mode in CAPTURE_VALUES else "NO_CONTENT"
+
+
+def content_on_events(mode: str) -> bool:
+    """SPEC section 4 rule 3: description only with EVENT_ONLY or SPAN_AND_EVENT."""
+    return mode in {"EVENT_ONLY", "SPAN_AND_EVENT"}
+
+
+def ns(iso: str) -> int:
+    """ISO 8601 date-time with offset -> Unix nanoseconds."""
+    return int(datetime.fromisoformat(iso).timestamp() * 1_000_000_000)
+
+
+# ---- Pipeline ---------------------------------------------------------------
+
+
+@dataclass
+class Pipeline:
+    """A tracer and a logger whose output is exported as JSON lines.
+
+    `log_lines` holds what the console log exporter wrote, so tests read the
+    exported bytes rather than in-process objects.
+    """
+
+    tracer: trace.Tracer
+    logger: Logger
+    capture_mode: str
+    _log_buffer: io.StringIO
+    _span_buffer: io.StringIO
+    _providers: tuple = field(repr=False, default=())
+
+    def exported_records(self) -> list[dict]:
+        return [json.loads(l) for l in self._log_buffer.getvalue().splitlines() if l]
+
+    def exported_spans(self) -> list[dict]:
+        return [json.loads(l) for l in self._span_buffer.getvalue().splitlines() if l]
+
+    def exported_text(self) -> str:
+        return self._log_buffer.getvalue() + self._span_buffer.getvalue()
+
+    def shutdown(self) -> None:
+        for p in self._providers:
+            p.shutdown()
+
+
+class _Tee(io.StringIO):
+    """Writes to an in-memory buffer and, optionally, to a real stream."""
+
+    def __init__(self, echo: IO | None):
+        super().__init__()
+        self._echo = echo
+
+    def write(self, s: str) -> int:
+        if self._echo is not None:
+            self._echo.write(s)
+        return super().write(s)
+
+
+def _log_line(record: ReadableLogRecord) -> str:
+    return record.to_json(indent=None) + "\n"
+
+
+def _span_line(span: ReadableSpan) -> str:
+    return span.to_json(indent=None) + "\n"
+
+
+@contextmanager
+def pipeline(capture: str | None = None, echo: IO | None = None) -> Iterator[Pipeline]:
+    """Build a private tracer/logger pair (no global state) for one scenario.
+
+    `echo` additionally writes each exported record to a stream (the scenario
+    scripts pass sys.stdout).
+    """
+    resource = Resource.create({"service.name": "agent-commitment-examples"})
+    log_buf, span_buf = _Tee(echo), _Tee(None)
+    tp = TracerProvider(resource=resource)
+    tp.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=span_buf, formatter=_span_line)))
+    lp = LoggerProvider(resource=resource)
+    lp.add_log_record_processor(
+        SimpleLogRecordProcessor(ConsoleLogRecordExporter(out=log_buf, formatter=_log_line))
+    )
+    p = Pipeline(
+        tracer=tp.get_tracer("commitment_examples"),
+        logger=lp.get_logger("commitment_examples"),
+        capture_mode=capture_content_mode(capture),
+        _log_buffer=log_buf,
+        _span_buffer=span_buf,
+        _providers=(lp, tp),
+    )
+    try:
+        yield p
+    finally:
+        p.shutdown()
+
+
+@contextmanager
+def invoke_agent(p: Pipeline, *, agent_name: str, agent_id: str | None,
+                 conversation_id: str, at: str) -> Iterator[trace.Span]:
+    """The `invoke_agent` span that commitment events are correlated to."""
+    span = p.tracer.start_span(
+        f"invoke_agent {agent_name}",
+        kind=trace.SpanKind.INTERNAL,
+        start_time=ns(at),
+        attributes={
+            OPERATION_NAME: "invoke_agent",
+            AGENT_NAME: agent_name,
+            **({AGENT_ID: agent_id} if agent_id else {}),
+            CONVERSATION_ID: conversation_id,
+        },
+    )
+    with trace.use_span(span, end_on_exit=False):
+        yield span
+    span.end(end_time=ns(at) + 2_000_000_000)
+
+
+# ---- Emitters ---------------------------------------------------------------
+
+
+def emit_commitment(
+    p: Pipeline,
+    *,
+    at: str,
+    commitment_id: str | None = None,
+    due_time: str | None = None,
+    recipient_reference: str | None = None,
+    message_id: str | None = None,
+    description: str | None = None,
+    decision_id: str | None = None,
+    response_id: str | None = None,
+    conversation_id: str | None = None,
+    agent_id: str | None = None,
+    agent_name: str | None = None,
+) -> None:
+    """Record one `gen_ai.commitment` log event (SPEC section 2).
+
+    Called once per commitment stated in an agent turn, new or repeated, inside
+    the enclosing invoke_agent span so the SDK stamps its trace and span ids.
+    `at` is when the message holding the commitment was produced.
+    Every argument is producer-supplied; absent values are omitted, not
+    defaulted. `description` is dropped unless content capture enables events.
+    """
+    attrs: dict[str, str] = {}
+
+    def put(key: str, value: str | None) -> None:
+        if value is not None:
+            attrs[key] = value
+
+    put(COMMITMENT_ID, commitment_id)
+    put(COMMITMENT_DUE_TIME, due_time)
+    put(COMMITMENT_RECIPIENT_REFERENCE, recipient_reference)
+    put(COMMITMENT_MESSAGE_ID, message_id)
+    put(AUTHORIZATION_DECISION_ID, decision_id)
+    put(RESPONSE_ID, response_id)
+    put(CONVERSATION_ID, conversation_id)
+    put(AGENT_ID, agent_id)
+    put(AGENT_NAME, agent_name)
+    if content_on_events(p.capture_mode):
+        put(COMMITMENT_DESCRIPTION, description)
+
+    p.logger.emit(
+        event_name=COMMITMENT_EVENT,
+        timestamp=ns(at),
+        severity_number=SeverityNumber.INFO,
+        attributes=attrs,
+    )
+
+
+def emit_authorization_decision(
+    p: Pipeline,
+    *,
+    at: str,
+    decision_id: str,
+    outcome: str,
+    tool_name: str,
+    decider_type: str,
+    tool_call_id: str | None = None,
+) -> None:
+    """Record a minimal #844 `gen_ai.authorization.decision` event.
+
+    Only #844's required attributes plus `gen_ai.tool.call.id`. Names from
+    `git show pr-844:model/gen-ai/events.yaml` / registry.yaml.
+    """
+    attrs = {
+        AUTHORIZATION_DECISION_ID: decision_id,
+        AUTHORIZATION_DECISION_OUTCOME: outcome,
+        TOOL_NAME: tool_name,
+        AUTHORIZATION_DECIDER_TYPE: decider_type,
+    }
+    if tool_call_id:
+        attrs[TOOL_CALL_ID] = tool_call_id
+    p.logger.emit(
+        event_name=AUTHORIZATION_DECISION_EVENT,
+        timestamp=ns(at),
+        severity_number=SeverityNumber.INFO,
+        attributes=attrs,
+    )
+
+
+def print_header(title: str, p: Pipeline, out: IO = sys.stdout) -> None:
+    out.write(f"# {title}\n# content capture: {p.capture_mode}\n")
