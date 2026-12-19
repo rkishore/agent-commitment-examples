@@ -52,3 +52,38 @@ def all_runs(s1, s2, s3, s4, **kw):
         ("s3", s3.run(**kw), [s3.TURN]),
         ("s4", s4.run(**kw), [s4.TURN]),
     ]
+
+
+STOPWORDS = {"the", "and", "you", "your", "for", "will", "too", "about", "yes", "i'll", "still", "has", "have", "with"}
+
+
+def fragments(*texts):
+    """Distinctive tokens of message text and descriptions: words of 3+ letters
+    (minus a few stopwords), numbers, and order references like 'order A'."""
+    import re
+    out = set()
+    for t in texts:
+        out |= {w.lower() for w in re.findall(r"[A-Za-z']{3,}", t)} - STOPWORDS
+        out |= set(re.findall(r"\d+", t))
+        out |= {m.lower() for m in re.findall(r"order [A-Z]\b", t)}
+    return out
+
+
+def content_surface(out):
+    """Every exported attribute value plus span and event names, lower-cased.
+    Generated ids and timestamps are left out (they are random hex/time)."""
+    parts = []
+    for r in out["records"]:
+        parts.append(r["event_name"])
+        parts += [str(v) for v in (r["attributes"] or {}).values()]
+        parts += [str(v) for v in r["resource"]["attributes"].values()]
+    for sp in out["spans"]:
+        parts.append(sp["name"])
+        parts += [str(v) for v in (sp["attributes"] or {}).values()]
+        parts += [str(ev) for ev in sp.get("events", [])]
+    return "\n".join(parts).lower()
+
+
+def leaked(fragment, surface):
+    import re
+    return re.search(rf"(?<![a-z0-9_]){re.escape(fragment)}(?![a-z0-9_])", surface) is not None

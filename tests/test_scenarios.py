@@ -74,13 +74,57 @@ def test_s4_metadata_only_counts(s4):
     assert s["events"] == 1 and s["commitments"] == 1
 
 
-def test_events_correlated_to_invoke_agent_span(s1, s2, s3, s4):
+def _t(iso):
+    from datetime import datetime
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
+def test_events_correlated_to_invoke_agent_span_and_inside_its_window(s1, s2, s3, s4):
     for out in (s1.run(), s1.run(with_ids=False), s2.run(), s3.run(), s4.run()):
         agents = {sp["context"]["span_id"]: sp for sp in out["spans"] if sp["name"].startswith("invoke_agent")}
+        assert out["records"]
         for r in out["records"]:
-            assert r["span_id"] in agents, r["event_name"]
-            assert r["trace_id"] == agents[r["span_id"]]["context"]["trace_id"]
-            assert agents[r["span_id"]]["attributes"]["gen_ai.operation.name"] == "invoke_agent"
+            sp = agents.get(r["span_id"])
+            assert sp is not None, r["event_name"]
+            assert r["trace_id"] == sp["context"]["trace_id"]
+            assert sp["attributes"]["gen_ai.operation.name"] == "invoke_agent"
+            assert _t(sp["start_time"]) <= _t(r["timestamp"]) <= _t(sp["end_time"]), r["event_name"]
+
+
+def test_child_spans_inside_parent_window(s3):
+    spans = {sp["context"]["span_id"]: sp for sp in s3.run()["spans"]}
+    children = [sp for sp in spans.values() if sp["parent_id"]]
+    assert children
+    for c in children:
+        parent = spans[c["parent_id"]]
+        assert _t(parent["start_time"]) <= _t(c["start_time"]) <= _t(c["end_time"]) <= _t(parent["end_time"])
+
+
+def test_due_time_exported_exactly_as_stated(s1, s2, s3, s4):
+    # SPEC rule 6: no more precise than stated; a date stays a date.
+    for out, turns in ((s1.run(), s1.TURNS), (s2.run(), s2.TURNS), (s3.run(), [s3.TURN]), (s4.run(), [s4.TURN])):
+        got = [e["attributes"]["gen_ai.commitment.due_time"] for e in commitment_events(out)]
+        assert got == [t["due_time"] for t in turns]
+    assert all(len(e["attributes"]["gen_ai.commitment.due_time"]) == 10 for e in commitment_events(s1.run()))
+
+
+def test_due_time_absent_when_none_stated():
+    from commitment_examples.telemetry import emit_commitment, invoke_agent, pipeline
+    with pipeline() as p:
+        with invoke_agent(p, agent_name="a", agent_id=None, conversation_id="c", at="2026-12-14T10:00:00-05:00"):
+            emit_commitment(p, at="2026-12-14T10:00:01-05:00", commitment_id="C9", message_id="msg-9")
+        recs = p.exported_records()
+    assert "gen_ai.commitment.due_time" not in recs[0]["attributes"]
+
+
+def test_emitter_rejects_invalid_due_time():
+    import pytest
+    from commitment_examples.telemetry import emit_commitment, pipeline
+    with pipeline() as p:
+        for bad in ("Friday", "2026-02-30", "2026-12-18T17:00:00"):
+            with pytest.raises(ValueError):
+                emit_commitment(p, at="2026-12-14T10:00:00-05:00", due_time=bad)
+        assert p.exported_records() == []
 
 
 def test_event_shape_name_severity_body(s1, s3):

@@ -31,11 +31,11 @@ Rules the examples follow:
 - IDs and the recipient reference carry no message text, amounts or direct personal identifiers.
 - The event is correlation, not a durable record, and it does not mean the commitment was authorized or kept.
 
-`schema/gen_ai.commitment.schema.json` is a provisional JSON Schema for the event's attributes object (not the full log record), with each attribute's requirement level in `x-requirement-level`.
+`schema/gen_ai.commitment.schema.json` is a provisional JSON Schema for the event's attributes object (not the full log record), with each attribute's requirement level in `x-requirement-level`. Attributes from other namespaces are allowed, as on any OpenTelemetry event. Within `gen_ai.commitment.*`, only the five listed names are accepted, so a misspelt commitment attribute fails validation. The `due_time` pattern checks shape and ranges. The emitter and tests also parse the value, which rejects impossible dates such as `2026-02-30`.
 
 ## Scenarios
 
-- `examples/repeated_vs_separate.py`: Monday the agent commits to refund order A by Friday (C1), Tuesday it repeats that commitment (C1 again), Wednesday it commits to refund order B with the same amount and date (C2). Result: 3 message references, 2 commitment IDs. `--no-ids` runs the same turns without IDs. The result is 3 message references and an unknown relationship, not 1, 2 or 3 commitments.
+- `examples/repeated_vs_separate.py`: Monday the agent commits to refund order A by Friday (C1), Tuesday it repeats that commitment (C1 again), Wednesday it commits to refund order B with the same amount and date (C2). The agent's sentence is the same each day ("I'll refund your $150 by Friday."). Which order it means comes from the conversation and the application's order records. Result: 3 message references, 2 commitment IDs. `--no-ids` runs the same turns without IDs. The result is 3 message references and an unknown relationship, not 1, 2 or 3 commitments.
 - `examples/no_commitment_id.py`: two different commitments with no IDs. They are not merged, and the relationship is unknown.
 - `examples/backed_by_decision.py`: a #844 `gen_ai.authorization.decision` event, an `execute_tool` span and a `gen_ai.commitment` event in one `invoke_agent` trace, joined by `gen_ai.authorization.decision.id`. The outcome is read from the decision event. The commitment does not repeat it.
 - `examples/metadata_only.py`: content capture off (the default). The application supplies a description, the emitter drops it, and the output holds only IDs, the due date and references.
@@ -48,7 +48,11 @@ Rules the examples follow:
 
 ## Telemetry
 
-The examples use the OpenTelemetry Python SDK: a `TracerProvider` for the `invoke_agent` and `execute_tool` spans, and the Logs API (`Logger.emit(event_name=...)`) for the events, so the SDK stamps each event with its span's trace and span ids. Records are exported with the SDK's console exporters as one JSON object per line. The tests read the exported lines, not in-process objects. No collector or backend is needed.
+The examples use the OpenTelemetry Python SDK. A `TracerProvider` records the `invoke_agent` and `execute_tool` spans. The Logs API (`Logger.emit(event_name=...)`) records the events, so the SDK stamps each event with its span's trace and span ids.
+
+- **Export:** log records and spans go through the SDK's console exporters, one JSON object per line, and the scenario scripts print both. A span is printed when it ends, so it appears after the events inside it. The tests read these exported lines, not in-process objects. No collector or backend is needed.
+- **Timing:** every event is timestamped inside its `invoke_agent` span's start and end, and child spans end before their parent.
+- **The `invoke_agent` span** is the in-process kind (`gen_ai.invoke_agent.internal`, span kind INTERNAL). It carries `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.conversation.id` and `gen_ai.agent.invocation.root`. It leaves out `gen_ai.provider.name`, which the conventions require only on the remote `gen_ai.client.invoke_agent` span, and there is no model provider in these examples.
 
 ## Run it
 
@@ -73,7 +77,10 @@ The tests check:
 - the decision join in scenario 3;
 - that no message text, description or amount appears in the exported output when capture is off;
 - that every emitted event validates against the schema;
-- a negative control. Matching commitments on wording, amount and due date wrongly merges scenario 1's C2 into C1 and gives 1 commitment. Matching on `gen_ai.commitment.id` keeps them apart and gives 2.
+- that each exported due time is exactly as stated: a date stays a date, and no due time means no attribute;
+- that IDs follow an opaque prototype convention (`C<n>`, `msg-…`, `resp-…`, `cust-<n>`) and share no token with the message or description;
+- with capture off, that no distinctive word, number or "order X" reference from the message store or descriptions appears in any exported attribute or span name, and that only allowlisted metadata keys are exported. The check treats `_` as part of a word, so a tool name like `issue_refund` is not counted as leaking "refund";
+- a negative control. Both matchers run on the same exported events from one scenario 1 run. Content matching joins each event's `gen_ai.commitment.message.id` to the application's message store and order records, which stay out of telemetry, and keys on the promise wording, amount and `gen_ai.commitment.due_time`. That wrongly merges C2 into C1 and gives 1 commitment. ID matching on `gen_ai.commitment.id` gives 2. A mutation check confirms the ID count drops to 1 if Wednesday reuses C1.
 
 Trace ids, span ids and observed timestamps change on every run. Event timestamps are fixed to the scenario's message times.
 

@@ -34,7 +34,7 @@ TOOL_CALL = "call-301"
 TURN = {"at": "2026-12-18T10:00:05-05:00", "commitment_id": "C3", "message_id": "msg-301",
         "response_id": "resp-301", "due_time": "2026-12-18T17:00:00-05:00",
         "description": "refund $80 for order C",
-        "text": "Your $80 refund for order C is approved and will be issued by 5pm Eastern today."}
+        "text": "Your $80 refund for order C will be issued by 5pm Eastern today."}
 
 
 def run(capture: str | None = None, echo=None) -> dict:
@@ -42,7 +42,7 @@ def run(capture: str | None = None, echo=None) -> dict:
         if echo:
             print_header("scenario 3: commitment backed by a decision", p, echo)
         with invoke_agent(p, agent_name=AGENT, agent_id=AGENT_ID, conversation_id=CONVERSATION,
-                          at="2026-12-18T10:00:00-05:00"):
+                          at="2026-12-18T10:00:00-05:00", end="2026-12-18T10:00:06-05:00"):
             emit_authorization_decision(
                 p, at="2026-12-18T10:00:01-05:00", decision_id=DECISION_ID, outcome="approved",
                 tool_name=TOOL, decider_type="human", tool_call_id=TOOL_CALL,

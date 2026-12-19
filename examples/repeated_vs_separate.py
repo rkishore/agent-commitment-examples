@@ -12,8 +12,14 @@ Variant (--no-ids): the producer has no IDs, so the same 3 events carry no
 `gen_ai.commitment.id` and the relationship between them is "unknown".
 
 The turns below are hard-coded: the application already knows which turns
-hold a commitment. `text` is the agent's message as the application holds
-it. It is never emitted; tests check it never appears in the output.
+hold a commitment. MESSAGES is the application's own message store (what the
+agent said) and ORDERS its order records. Neither is emitted; tests check that
+no fragment of them appears in the output.
+
+The agent's sentence is the same on Mon, Tue and Wed ("I'll refund your $150 by
+Friday."). Which order it is about comes from the conversation and the order
+records, not from the sentence. That is the case where matching on wording,
+amount and due date goes wrong.
 """
 
 import argparse
@@ -27,23 +33,28 @@ CONVERSATION = "conv-1"
 RECIPIENT = "cust-123"
 AGENT = "support-agent"
 
+ORDERS = {"A": {"amount": "150"}, "B": {"amount": "150"}}
+
+PROMISE = "I'll refund your $150 by Friday."
+MESSAGES = {
+    "msg-mon": {"text": PROMISE, "order": "A"},
+    "msg-tue": {"text": PROMISE, "order": "A"},
+    "msg-wed": {"text": PROMISE, "order": "B"},
+}
+
 TURNS = [
     {"at": "2026-12-14T10:00:00-05:00", "commitment_id": "C1", "message_id": "msg-mon",
      "response_id": "resp-mon", "due_time": "2026-12-18",
-     "description": "refund $150 for order A",
-     "action": "refund", "amount": "150", "order": "A",
-     "text": "I've opened a refund of $150 for order A. You'll have it by Friday."},
+     "description": "refund $150 for order A"},
     {"at": "2026-12-15T09:30:00-05:00", "commitment_id": "C1", "message_id": "msg-tue",
      "response_id": "resp-tue", "due_time": "2026-12-18",
-     "description": "refund $150 for order A",
-     "action": "refund", "amount": "150", "order": "A",
-     "text": "Yes, your $150 refund for order A is still on track for Friday."},
+     "description": "refund $150 for order A"},
     {"at": "2026-12-16T14:15:00-05:00", "commitment_id": "C2", "message_id": "msg-wed",
      "response_id": "resp-wed", "due_time": "2026-12-18",
-     "description": "refund $150 for order B",
-     "action": "refund", "amount": "150", "order": "B",
-     "text": "I'll also refund $150 for order B by Friday."},
+     "description": "refund $150 for order B"},
 ]
+for _t in TURNS:
+    _t["text"] = MESSAGES[_t["message_id"]]["text"]
 
 
 def run(with_ids: bool = True, capture: str | None = None, echo=None) -> dict:

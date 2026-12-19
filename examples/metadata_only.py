@@ -20,7 +20,7 @@ AGENT = "support-agent"
 TURN = {"at": "2026-12-15T16:00:00-05:00", "commitment_id": "C4", "message_id": "msg-401",
         "response_id": "resp-401", "due_time": "2026-12-21",
         "description": "send a replacement charger to the customer's home address",
-        "text": "I'll ship a replacement charger to 12 Elm Street by Monday."}
+        "text": "I'll ship a replacement charger to your home on Elm Street by Monday."}
 
 
 def run(capture: str | None = None, echo=None) -> dict:

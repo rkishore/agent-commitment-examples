@@ -12,10 +12,11 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import IO, Iterator
 
 from opentelemetry import trace
@@ -47,6 +48,7 @@ RESPONSE_ID = "gen_ai.response.id"
 CONVERSATION_ID = "gen_ai.conversation.id"
 AGENT_ID = "gen_ai.agent.id"
 AGENT_NAME = "gen_ai.agent.name"
+AGENT_INVOCATION_ROOT = "gen_ai.agent.invocation.root"
 OPERATION_NAME = "gen_ai.operation.name"
 TOOL_NAME = "gen_ai.tool.name"
 TOOL_CALL_ID = "gen_ai.tool.call.id"
@@ -71,6 +73,30 @@ def capture_content_mode(value: str | None = None) -> str:
 def content_on_events(mode: str) -> bool:
     """SPEC section 4 rule 3: description only with EVENT_ONLY or SPAN_AND_EVENT."""
     return mode in {"EVENT_ONLY", "SPAN_AND_EVENT"}
+
+
+_DATE = r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])"
+_TIME = r"([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?"
+_OFFSET = r"(Z|[+-]([01]\d|2[0-3]):[0-5]\d)"
+DATE_RE = re.compile(rf"^{_DATE}$")
+DATETIME_RE = re.compile(rf"^{_DATE}T{_TIME}{_OFFSET}$")
+
+
+def is_valid_due_time(value: str) -> bool:
+    """SPEC section 4 rule 6: `YYYY-MM-DD`, or a date-time with offset or Z.
+
+    Shape is checked by regex (same as the schema), then the value is parsed so
+    impossible dates such as 2026-02-30 are rejected.
+    """
+    try:
+        if DATE_RE.match(value):
+            date.fromisoformat(value)
+            return True
+        if DATETIME_RE.match(value):
+            return datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
+    return False
 
 
 def ns(iso: str) -> int:
@@ -135,11 +161,12 @@ def _span_line(span: ReadableSpan) -> str:
 def pipeline(capture: str | None = None, echo: IO | None = None) -> Iterator[Pipeline]:
     """Build a private tracer/logger pair (no global state) for one scenario.
 
-    `echo` additionally writes each exported record to a stream (the scenario
-    scripts pass sys.stdout).
+    `echo` additionally writes each exported log record and span to a stream
+    (the scenario scripts pass sys.stdout). Spans are written when they end,
+    so they follow the events recorded inside them.
     """
     resource = Resource.create({"service.name": "agent-commitment-examples"})
-    log_buf, span_buf = _Tee(echo), _Tee(None)
+    log_buf, span_buf = _Tee(echo), _Tee(echo)
     tp = TracerProvider(resource=resource)
     tp.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=span_buf, formatter=_span_line)))
     lp = LoggerProvider(resource=resource)
@@ -162,8 +189,15 @@ def pipeline(capture: str | None = None, echo: IO | None = None) -> Iterator[Pip
 
 @contextmanager
 def invoke_agent(p: Pipeline, *, agent_name: str, agent_id: str | None,
-                 conversation_id: str, at: str) -> Iterator[trace.Span]:
-    """The `invoke_agent` span that commitment events are correlated to."""
+                 conversation_id: str, at: str, end: str | None = None) -> Iterator[trace.Span]:
+    """The in-process `invoke_agent` span (`gen_ai.invoke_agent.internal`)
+    that commitment events are correlated to.
+
+    It runs from `at` to `end` (default: `at` + 2 s). Callers keep every event
+    and child span inside that window. `gen_ai.provider.name` is not set: the
+    internal agent span does not require it (only `gen_ai.client.invoke_agent`
+    does), and these examples have no model provider.
+    """
     span = p.tracer.start_span(
         f"invoke_agent {agent_name}",
         kind=trace.SpanKind.INTERNAL,
@@ -173,11 +207,12 @@ def invoke_agent(p: Pipeline, *, agent_name: str, agent_id: str | None,
             AGENT_NAME: agent_name,
             **({AGENT_ID: agent_id} if agent_id else {}),
             CONVERSATION_ID: conversation_id,
+            AGENT_INVOCATION_ROOT: True,
         },
     )
     with trace.use_span(span, end_on_exit=False):
         yield span
-    span.end(end_time=ns(at) + 2_000_000_000)
+    span.end(end_time=ns(end) if end else ns(at) + 2_000_000_000)
 
 
 # ---- Emitters ---------------------------------------------------------------
@@ -206,6 +241,8 @@ def emit_commitment(
     Every argument is producer-supplied; absent values are omitted, not
     defaulted. `description` is dropped unless content capture enables events.
     """
+    if due_time is not None and not is_valid_due_time(due_time):
+        raise ValueError(f"due_time must be YYYY-MM-DD or a date-time with offset: {due_time!r}")
     attrs: dict[str, str] = {}
 
     def put(key: str, value: str | None) -> None:

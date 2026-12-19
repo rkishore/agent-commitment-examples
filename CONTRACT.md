@@ -9,5 +9,5 @@
   - [ ] Events without an ID are never merged (scenario 2).
   - [ ] Scenario 3 joins commitment and decision by `gen_ai.authorization.decision.id` in one trace.
   - [ ] With content capture off, exported output holds no message text and no description.
-  - [ ] Negative control: content matching gives 1 commitment, ID matching gives 2.
+  - [ ] Negative control on the same exported events: content matching gives 1 commitment, ID matching gives 2.
   - [ ] `uv run pytest` passes.

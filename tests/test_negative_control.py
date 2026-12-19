@@ -1,38 +1,53 @@
-"""Negative control: matching on content merges distinct commitments; IDs do not.
+"""Negative control: content matching merges distinct commitments; IDs do not.
 
-`by_content` is the heuristic SPEC section 4 rule 2 rules out: it keys on
-the wording of what was committed (the action), the amount and the due date.
-It reads the application's own turn data, since description is off by default
-and amounts are never in telemetry. `by_id` reads the exported events.
+Both matchers run on the same exported events from one scenario 1 run.
+
+- by_content joins each event's `gen_ai.commitment.message.id` to the
+  application's message store and order records (which stay out of
+  telemetry) and keys on (promise wording, amount, due_time). This is the
+  matching SPEC section 4 rule 2 rules out.
+- by_id keys on `gen_ai.commitment.id`.
+
+The agent's sentence is identical on all three days and both orders are $150
+due 2026-12-18, so content matching collapses C1 and C2 into one commitment.
 """
 
 from commitment_examples.summarise import summarise
 from conftest import commitment_events
 
 
-def by_content(turns):
-    return len({(t["action"], t["amount"], t["due_time"]) for t in turns})
+def by_content(events, s1):
+    keys = set()
+    for e in events:
+        a = e["attributes"]
+        msg = s1.MESSAGES[a["gen_ai.commitment.message.id"]]
+        amount = s1.ORDERS[msg["order"]]["amount"]
+        keys.add((msg["text"], amount, a["gen_ai.commitment.due_time"]))
+    return len(keys)
 
 
 def by_id(events):
     return len({e["attributes"]["gen_ai.commitment.id"] for e in events})
 
 
-def test_content_matching_wrongly_merges_c2_into_c1(s1):
-    assert by_content(s1.TURNS) == 1  # wrong: order B's refund collapsed into order A's
-
-
-def test_id_matching_keeps_c1_and_c2_separate(s1):
+def test_content_merges_c2_into_c1_while_id_keeps_them_apart(s1):
     events = commitment_events(s1.run(with_ids=True))
-    assert by_id(events) == 2
+    assert len(events) == 3
+    assert by_content(events, s1) == 1  # wrong: order B's refund folded into order A's
+    assert by_id(events) == 2           # right: C1 (Mon, Tue) and C2 (Wed)
 
 
-def test_both_outcomes_side_by_side(s1):
+def test_control_detects_an_emitter_that_reuses_c1_for_wednesday(s1, monkeypatch):
+    # Mutation check: if the producer wrongly reused C1 for Wednesday, the ID
+    # count would drop to 1 and the assertion above (== 2) would fail.
+    monkeypatch.setitem(s1.TURNS[2], "commitment_id", "C1")
     events = commitment_events(s1.run(with_ids=True))
-    assert (by_content(s1.TURNS), by_id(events)) == (1, 2)
+    assert by_id(events) == 1
+    assert by_id(events) != 2
 
 
 def test_without_ids_reader_reports_unknown_not_content_match(s1):
-    s = summarise(s1.run(with_ids=False)["records"])
-    assert by_content(s1.TURNS) == 1  # what a heuristic would wrongly claim
+    out = s1.run(with_ids=False)
+    assert by_content(commitment_events(out), s1) == 1  # what a heuristic would wrongly claim
+    s = summarise(out["records"])
     assert s["commitments"] is None and s["relationship_without_id"] == "unknown"
