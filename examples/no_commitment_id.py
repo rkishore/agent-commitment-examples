@@ -2,7 +2,7 @@
 
 The producer assigns no identifiers. Two different turns each state a
 commitment. The output must not merge them: with no
-`gen_ai.commitment.id`, their relationship is "unknown" (SPEC section 4 rule 2).
+`gen_ai.commitment.id`, their relationship is "unknown" (SPEC v2 rule 4).
 Prototype example only.
 """
 
@@ -15,6 +15,8 @@ from commitment_examples.telemetry import emit_commitment, invoke_agent, pipelin
 CONVERSATION = "conv-2"
 RECIPIENT = "cust-456"
 AGENT = "support-agent"
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2 rule 3)
+SERVICE_NAME = "support-agent"
 
 TURNS = [
     {"at": "2026-12-14T11:00:00-05:00", "message_id": "msg-201", "response_id": "resp-201",
@@ -27,7 +29,8 @@ TURNS = [
 
 
 def run(capture: str | None = None, echo=None) -> dict:
-    with pipeline(capture=capture, echo=echo) as p:
+    with pipeline(capture=capture, echo=echo,
+                  service_namespace=SERVICE_NAMESPACE, service_name=SERVICE_NAME) as p:
         if echo:
             print_header("scenario 2: no commitment ID", p, echo)
         for t in TURNS:

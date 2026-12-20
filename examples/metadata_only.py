@@ -16,6 +16,8 @@ from commitment_examples.telemetry import emit_commitment, invoke_agent, pipelin
 CONVERSATION = "conv-4"
 RECIPIENT = "cust-321"
 AGENT = "support-agent"
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2 rule 3)
+SERVICE_NAME = "support-agent"
 
 TURN = {"at": "2026-12-15T16:00:00-05:00", "commitment_id": "C4", "message_id": "msg-401",
         "response_id": "resp-401", "due_time": "2026-12-21",
@@ -24,7 +26,8 @@ TURN = {"at": "2026-12-15T16:00:00-05:00", "commitment_id": "C4", "message_id": 
 
 
 def run(capture: str | None = None, echo=None) -> dict:
-    with pipeline(capture=capture, echo=echo) as p:
+    with pipeline(capture=capture, echo=echo,
+                  service_namespace=SERVICE_NAMESPACE, service_name=SERVICE_NAME) as p:
         if echo:
             print_header("scenario 4: metadata only", p, echo)
         with invoke_agent(p, agent_name=AGENT, agent_id=None, conversation_id=CONVERSATION, at=TURN["at"]):

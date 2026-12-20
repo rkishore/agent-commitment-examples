@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/rkishore/agent-commitment-examples/schema/gen_ai.commitment.schema.json",
-  "title": "gen_ai.commitment event attributes (provisional)",
-  "description": "Attributes object of the provisional gen_ai.commitment log event for issue #866. Not a normative OpenTelemetry definition and not the full log record. No attribute is required (SPEC: 'No attribute is required'); x-requirement-level records each attribute's SPEC requirement level, which JSON Schema cannot express. Other attributes are allowed, as on any OpenTelemetry event, but within the gen_ai.commitment.* namespace only the five listed names are accepted, so a misspelt commitment attribute fails validation. due_time's pattern checks shape and ranges only; the tests also parse it (date.fromisoformat / datetime.fromisoformat) to reject impossible dates such as 2026-02-30.",
+  "title": "gen_ai.commitment event attributes (provisional, SPEC v2)",
+  "description": "Attributes object of the provisional gen_ai.commitment log event for issue #866, following provisional SPEC v2. Not a normative OpenTelemetry definition and not the full log record. No attribute is required (SPEC: 'No attribute is required'); x-requirement-level records each attribute's SPEC requirement level, which JSON Schema cannot express. Other attributes are allowed, as on any OpenTelemetry event, but within the gen_ai.commitment.* namespace only the eight SPEC v2 names are accepted, so a misspelt or off-spec commitment attribute fails validation. gen_ai.authorization.decision.id depends on #844 and is not part of the base event (SPEC v2 section 5.3); it is listed here only so scenario 3's optional link is documented, and it would be accepted anyway as an attribute from another namespace. Its absence does not mean a commitment was unauthorized or denied. The producer that scopes gen_ai.commitment.id (service.namespace, service.name) is a resource attribute, not an event attribute, so it is not in this schema. due_time's pattern checks shape and ranges only; the tests also parse it (date.fromisoformat / datetime.fromisoformat) to reject impossible dates such as 2026-02-30.",
   "type": "object",
   "additionalProperties": true,
   "propertyNames": {
@@ -15,7 +15,10 @@
         "gen_ai.commitment.due_time",
         "gen_ai.commitment.id",
         "gen_ai.commitment.message.id",
-        "gen_ai.commitment.recipient.reference"
+        "gen_ai.commitment.recipient.reference",
+        "gen_ai.commitment.strength",
+        "gen_ai.commitment.supersedes.message.id",
+        "gen_ai.commitment.type"
       ]
     }
   },
@@ -24,7 +27,22 @@
       "type": "string",
       "minLength": 1,
       "x-requirement-level": "conditionally_required: When the producer has assigned an identifier to the commitment.",
-      "description": "Opaque identifier of the commitment. A repeat of the same commitment records the same value. MUST NOT embed message text, amounts, or user data."
+      "description": "Opaque identifier of the commitment, unique within the producer that assigned it; identity is (producer, id). A repeat or revision of the same commitment records the same value. A repeated value asserts identity only, not unchanged terms. MUST NOT embed message text, amounts, or user data."
+    },
+    "gen_ai.commitment.type": {
+      "type": "string",
+      "minLength": 1,
+      "x-requirement-level": "recommended",
+      "description": "Producer-defined, low-cardinality kind of commitment (open set, e.g. refund, callback, follow_up). MUST NOT contain amounts, order numbers, customer details, or free text."
+    },
+    "gen_ai.commitment.strength": {
+      "type": "string",
+      "enum": [
+        "explicit",
+        "conditional"
+      ],
+      "x-requirement-level": "recommended: When the producer knows whether the commitment is explicit or conditional.",
+      "description": "Whether the commitment was stated without conditions (explicit) or as depending on a condition (conditional). Independent of authorization. The condition itself is never recorded."
     },
     "gen_ai.commitment.due_time": {
       "type": "string",
@@ -42,18 +60,18 @@
       "type": "string",
       "minLength": 1,
       "x-requirement-level": "conditionally_required: If available.",
-      "description": "Identifier of the message that holds the commitment."
+      "description": "Identifier of the message that holds the commitment. Also the target of gen_ai.commitment.supersedes.message.id."
+    },
+    "gen_ai.commitment.supersedes.message.id": {
+      "type": "string",
+      "minLength": 1,
+      "x-requirement-level": "recommended: When the producer knows this message replaces the terms stated in an earlier message.",
+      "description": "The gen_ai.commitment.message.id of the earlier statement whose terms this message replaces. Its absence does not mean the terms are unchanged. MUST NOT embed message text, amounts, or user data."
     },
     "gen_ai.commitment.description": {
       "type": "string",
       "x-requirement-level": "opt_in",
       "description": "Free-text description of what was committed to. Recorded only when content capture configuration enables content on events (EVENT_ONLY or SPAN_AND_EVENT)."
-    },
-    "gen_ai.authorization.decision.id": {
-      "type": "string",
-      "minLength": 1,
-      "x-requirement-level": "recommended: When the commitment relies on an authorization decision and its identifier is available when the event is recorded.",
-      "description": "Reused from PR #844. The decision for the tool call the commitment relies on."
     },
     "gen_ai.response.id": {
       "type": "string",
@@ -74,6 +92,12 @@
       "type": "string",
       "x-requirement-level": "conditionally_required: When available.",
       "description": "As defined in the GenAI registry."
+    },
+    "gen_ai.authorization.decision.id": {
+      "type": "string",
+      "minLength": 1,
+      "x-requirement-level": "Depends on #844; not part of the base event. SPEC v2 section 5.3 adds it once #844 merges as: recommended: When the commitment relies on an authorization decision and its identifier is available when the event is recorded.",
+      "description": "Depends on #844; not part of the base event (optional extra attribute, demonstrated only in scenario 3). The decision for the tool call the commitment relies on. Absence is not evidence that authorization was denied or absent."
     }
   }
 }

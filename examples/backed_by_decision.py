@@ -1,4 +1,11 @@
-"""Scenario 3: a commitment backed by an authorization decision (#844).
+"""Scenario 3: a commitment linked to an authorization decision.
+
+DEPENDS ON #844; NOT PART OF THE BASE EVENT. The base `gen_ai.commitment`
+event (SPEC v2) does not reference `gen_ai.authorization.decision.id`; SPEC v2
+section 5.3 adds that link only once PR #844 merges. This script demonstrates
+the optional link against #844's draft names (branch pr-844, 5955a9b). The
+other scenarios do not use it, and a commitment without a decision ID is not
+unauthorized or denied: absence is not evidence either way.
 
 One invoke_agent trace holds:
   1. the #844 `gen_ai.authorization.decision` event for the refund tool call,
@@ -8,7 +15,8 @@ One invoke_agent trace holds:
      refund will be issued, carrying the same `gen_ai.authorization.decision.id`.
 
 The decision ID joins the commitment to the decision; the outcome comes from
-the decision event, not from the commitment. The due time here is stated with
+the decision event, not from the commitment. A decision ID never splits or
+merges commitments. The due time here is stated with
 a time of day, so it is a date-time with a UTC offset. Prototype example only.
 """
 
@@ -27,6 +35,8 @@ CONVERSATION = "conv-3"
 RECIPIENT = "cust-789"
 AGENT = "support-agent"
 AGENT_ID = "asst-support-1"
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2 rule 3)
+SERVICE_NAME = "support-agent"
 DECISION_ID = "decision_01J4Z8K2M9X7Q3W5E6R7T8Y9U0"  # example value from #844's registry
 TOOL = "issue_refund"
 TOOL_CALL = "call-301"
@@ -38,9 +48,10 @@ TURN = {"at": "2026-12-18T10:00:05-05:00", "commitment_id": "C3", "message_id": 
 
 
 def run(capture: str | None = None, echo=None) -> dict:
-    with pipeline(capture=capture, echo=echo) as p:
+    with pipeline(capture=capture, echo=echo,
+                  service_namespace=SERVICE_NAMESPACE, service_name=SERVICE_NAME) as p:
         if echo:
-            print_header("scenario 3: commitment backed by a decision", p, echo)
+            print_header("scenario 3: optional decision link (depends on #844; not part of the base event)", p, echo)
         with invoke_agent(p, agent_name=AGENT, agent_id=AGENT_ID, conversation_id=CONVERSATION,
                           at="2026-12-18T10:00:00-05:00", end="2026-12-18T10:00:06-05:00"):
             emit_authorization_decision(
@@ -61,7 +72,7 @@ def run(capture: str | None = None, echo=None) -> dict:
                 recipient_reference=RECIPIENT,
                 message_id=TURN["message_id"],
                 description=TURN["description"],
-                decision_id=DECISION_ID,
+                decision_id=DECISION_ID,  # optional extra; depends on #844 (SPEC v2 section 5.3)
                 response_id=TURN["response_id"],
                 conversation_id=CONVERSATION,
                 agent_id=AGENT_ID,

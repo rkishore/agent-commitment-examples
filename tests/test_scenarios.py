@@ -11,11 +11,43 @@ def test_s1_repeated_vs_separate_counts(s1):
         "message_references": 3,
         "distinct_commitment_ids": 2,
         "events_without_id": 0,
+        "events_without_producer": 0,
         "commitments": 2,
         "relationship_without_id": None,
     }
     ids = [e["attributes"]["gen_ai.commitment.id"] for e in commitment_events(out)]
     assert ids == ["C1", "C1", "C2"]
+
+
+def test_s1_type_and_strength_as_in_spec_section_6(s1):
+    for with_ids in (True, False):
+        for e in commitment_events(s1.run(with_ids=with_ids)):
+            a = e["attributes"]
+            assert a["gen_ai.commitment.type"] == "refund"
+            assert a["gen_ai.commitment.strength"] == "explicit"
+            # SPEC v2 rule 6: explicit with no decision link is a valid commitment.
+            assert "gen_ai.authorization.decision.id" not in a
+
+
+def test_base_scenarios_carry_no_decision_link(s1, s2, s4):
+    # Only scenario 3 (depends on #844) carries gen_ai.authorization.decision.id.
+    for out in (s1.run(), s1.run(with_ids=False), s2.run(), s4.run()):
+        assert all("gen_ai.authorization.decision.id" not in r["attributes"] for r in out["records"])
+
+
+def test_every_scenario_names_its_producer_on_the_resource(s1, s2, s3, s4):
+    from commitment_examples.summarise import producer_of
+    for out in (s1.run(), s1.run(with_ids=False), s2.run(), s3.run(), s4.run()):
+        for r in out["records"]:
+            assert producer_of(r) == ("shop", "support-agent")
+        for sp in out["spans"]:
+            assert sp["resource"]["attributes"]["service.name"] == "support-agent"
+
+
+def test_summary_never_claims_unchanged_terms(s1):
+    # SPEC v2 rule 2: a repeated ID asserts identity only.
+    s = summarise(s1.run()["records"])
+    assert not any("unchanged" in k or "same_terms" in k for k in s)
 
 
 def test_s1_wednesday_not_merged_although_metadata_matches(s1):
@@ -42,14 +74,37 @@ def test_s2_two_commitments_without_ids_not_merged(s2):
 
 
 def test_mixed_identified_and_unidentified_total_is_unknown():
+    res = {"attributes": {"service.namespace": "shop", "service.name": "support-agent"}}
     recs = [
-        {"event_name": "gen_ai.commitment", "attributes": {"gen_ai.commitment.id": "C1", "gen_ai.commitment.message.id": "m1"}},
-        {"event_name": "gen_ai.commitment", "attributes": {"gen_ai.commitment.message.id": "m2"}},
-        {"event_name": "gen_ai.authorization.decision", "attributes": {}},
+        {"event_name": "gen_ai.commitment", "resource": res,
+         "attributes": {"gen_ai.commitment.id": "C1", "gen_ai.commitment.message.id": "m1"}},
+        {"event_name": "gen_ai.commitment", "resource": res, "attributes": {"gen_ai.commitment.message.id": "m2"}},
+        {"event_name": "gen_ai.authorization.decision", "resource": res, "attributes": {}},
     ]
     s = summarise(recs)
     assert s["events"] == 2 and s["distinct_commitment_ids"] == 1
     assert s["commitments"] is None and s["relationship_without_id"] == "unknown"
+
+
+def test_id_without_identifiable_producer_does_not_establish_identity():
+    # SPEC v2 rule 3: when the producer cannot be identified, the ID alone does
+    # not establish identity across events. Missing service.name and the SDK
+    # default unknown_service both count as unidentifiable.
+    recs = [
+        {"event_name": "gen_ai.commitment", "attributes": {"gen_ai.commitment.id": "C1"}},
+        {"event_name": "gen_ai.commitment", "resource": {"attributes": {"service.name": "unknown_service:python3"}},
+         "attributes": {"gen_ai.commitment.id": "C1"}},
+    ]
+    s = summarise(recs)
+    assert s["events_without_producer"] == 2 and s["distinct_commitment_ids"] == 0
+    assert s["commitments"] is None and s["relationship_without_id"] == "unknown"
+
+
+def test_producer_is_namespace_plus_name():
+    from commitment_examples.summarise import producer_of
+    assert producer_of({"resource": {"attributes": {"service.name": "a"}}}) == (None, "a")
+    assert producer_of({"resource": {"attributes": {"service.namespace": "shop", "service.name": "a"}}}) == ("shop", "a")
+    assert producer_of({"resource": {"attributes": {"service.namespace": "shop"}}}) is None
 
 
 def test_s3_commitment_and_decision_join_in_one_trace(s3):
@@ -101,7 +156,7 @@ def test_child_spans_inside_parent_window(s3):
 
 
 def test_due_time_exported_exactly_as_stated(s1, s2, s3, s4):
-    # SPEC rule 6: no more precise than stated; a date stays a date.
+    # SPEC v2 rule 10: no more precise than stated; a date stays a date.
     for out, turns in ((s1.run(), s1.TURNS), (s2.run(), s2.TURNS), (s3.run(), [s3.TURN]), (s4.run(), [s4.TURN])):
         got = [e["attributes"]["gen_ai.commitment.due_time"] for e in commitment_events(out)]
         assert got == [t["due_time"] for t in turns]
@@ -124,6 +179,16 @@ def test_emitter_rejects_invalid_due_time():
         for bad in ("Friday", "2026-02-30", "2026-12-18T17:00:00"):
             with pytest.raises(ValueError):
                 emit_commitment(p, at="2026-12-14T10:00:00-05:00", due_time=bad)
+        assert p.exported_records() == []
+
+
+def test_emitter_rejects_strength_outside_enum():
+    import pytest
+    from commitment_examples.telemetry import emit_commitment, pipeline
+    with pipeline() as p:
+        for bad in ("firm", "Explicit", ""):
+            with pytest.raises(ValueError):
+                emit_commitment(p, at="2026-12-14T10:00:00-05:00", strength=bad)
         assert p.exported_records() == []
 
 

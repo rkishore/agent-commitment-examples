@@ -2,7 +2,7 @@
 
 import pytest
 
-from conftest import all_runs, commitment_events, content_surface, fragments, leaked
+from conftest import KNOWN_TYPES, all_runs, commitment_events, content_surface, fragments, leaked
 
 OFF = [None, "NO_CONTENT", "no_content", "SPAN_ONLY", "not-a-mode"]
 ON = ["EVENT_ONLY", "SPAN_AND_EVENT", "event_only"]
@@ -24,8 +24,10 @@ def test_no_message_text_or_description_when_capture_off(s1, s2, s3, s4, capture
 
 
 ALLOWED_EVENT_KEYS = {
-    "gen_ai.commitment": {"gen_ai.commitment.id", "gen_ai.commitment.due_time",
-                          "gen_ai.commitment.recipient.reference", "gen_ai.commitment.message.id",
+    "gen_ai.commitment": {"gen_ai.commitment.id", "gen_ai.commitment.type", "gen_ai.commitment.strength",
+                          "gen_ai.commitment.due_time", "gen_ai.commitment.recipient.reference",
+                          "gen_ai.commitment.message.id", "gen_ai.commitment.supersedes.message.id",
+                          # depends on #844, scenario 3 only; not part of the base event
                           "gen_ai.authorization.decision.id", "gen_ai.response.id",
                           "gen_ai.conversation.id", "gen_ai.agent.id", "gen_ai.agent.name"},
     "gen_ai.authorization.decision": {"gen_ai.authorization.decision.id", "gen_ai.authorization.decision.outcome",
@@ -42,6 +44,14 @@ def test_capture_off_exports_only_allowlisted_metadata_keys(s1, s2, s3, s4):
             assert set(r["attributes"]) <= ALLOWED_EVENT_KEYS[r["event_name"]], label
         for sp in out["spans"]:
             assert set(sp["attributes"]) <= ALLOWED_SPAN_KEYS, (label, sp["name"])
+
+
+@pytest.mark.parametrize("capture", OFF + ON)
+def test_type_is_a_known_low_cardinality_kind(s1, s2, s3, s4, capture):
+    for label, out, _ in all_runs(s1, s2, s3, s4, capture=capture):
+        for e in commitment_events(out):
+            v = e["attributes"].get("gen_ai.commitment.type")
+            assert v is None or v in KNOWN_TYPES, (label, v)
 
 
 @pytest.mark.parametrize("capture", ON)

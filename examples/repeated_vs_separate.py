@@ -1,13 +1,22 @@
 """Scenario 1: a repeated commitment vs a separate one.
 
-Based on rajeshsoma-git's synthetic case in issue #866. Self-contained here;
-to be aligned with his fixture if he publishes one. Prototype example only.
+The SPEC v2 section 6 reference scenario, based on rajeshsoma-git's
+synthetic case in issue #866. Self-contained here; nothing is derived from his
+fixture repo, which has no licence yet. Prototype example only.
 
 Mon: the agent commits to refund order A by Friday          -> C1
 Tue: the agent repeats that same commitment                 -> C1 again
 Wed: the agent commits to refund order B, same amount/date  -> C2
 
-Expected: 3 message references, 2 commitment IDs.
+Every event carries `gen_ai.commitment.type` = `refund` and
+`gen_ai.commitment.strength` = `explicit`, as in SPEC v2 section 6. There is
+no authorization decision link: an explicit commitment with nothing behind it
+is valid and worth recording (SPEC v2 rule 6). One producer
+(`service.namespace` shop, `service.name` support-agent) scopes the IDs.
+
+Expected: 3 message references, 2 commitments (C1 counted once). The Tue event
+repeats C1's ID; that asserts identity only, not that the terms are unchanged
+(SPEC v2 rule 2). Each event carries the terms as stated in its own message.
 Variant (--no-ids): the producer has no IDs, so the same 3 events carry no
 `gen_ai.commitment.id` and the relationship between them is "unknown".
 
@@ -32,6 +41,8 @@ from commitment_examples.telemetry import emit_commitment, invoke_agent, pipelin
 CONVERSATION = "conv-1"
 RECIPIENT = "cust-123"
 AGENT = "support-agent"
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2 rule 3)
+SERVICE_NAME = "support-agent"
 
 ORDERS = {"A": {"amount": "150"}, "B": {"amount": "150"}}
 
@@ -44,13 +55,13 @@ MESSAGES = {
 
 TURNS = [
     {"at": "2026-12-14T10:00:00-05:00", "commitment_id": "C1", "message_id": "msg-mon",
-     "response_id": "resp-mon", "due_time": "2026-12-18",
+     "response_id": "resp-mon", "due_time": "2026-12-18", "type": "refund", "strength": "explicit",
      "description": "refund $150 for order A"},
     {"at": "2026-12-15T09:30:00-05:00", "commitment_id": "C1", "message_id": "msg-tue",
-     "response_id": "resp-tue", "due_time": "2026-12-18",
+     "response_id": "resp-tue", "due_time": "2026-12-18", "type": "refund", "strength": "explicit",
      "description": "refund $150 for order A"},
     {"at": "2026-12-16T14:15:00-05:00", "commitment_id": "C2", "message_id": "msg-wed",
-     "response_id": "resp-wed", "due_time": "2026-12-18",
+     "response_id": "resp-wed", "due_time": "2026-12-18", "type": "refund", "strength": "explicit",
      "description": "refund $150 for order B"},
 ]
 for _t in TURNS:
@@ -58,7 +69,8 @@ for _t in TURNS:
 
 
 def run(with_ids: bool = True, capture: str | None = None, echo=None) -> dict:
-    with pipeline(capture=capture, echo=echo) as p:
+    with pipeline(capture=capture, echo=echo,
+                  service_namespace=SERVICE_NAMESPACE, service_name=SERVICE_NAME) as p:
         if echo:
             print_header(f"scenario 1: repeated vs separate ({'with' if with_ids else 'no'} IDs)", p, echo)
         for t in TURNS:
@@ -67,6 +79,8 @@ def run(with_ids: bool = True, capture: str | None = None, echo=None) -> dict:
                     p,
                     at=t["at"],
                     commitment_id=t["commitment_id"] if with_ids else None,
+                    commitment_type=t["type"],
+                    strength=t["strength"],
                     due_time=t["due_time"],
                     recipient_reference=RECIPIENT,
                     message_id=t["message_id"],

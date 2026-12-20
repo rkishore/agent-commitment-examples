@@ -69,13 +69,21 @@ def fragments(*texts):
     return out
 
 
+# gen_ai.commitment.type is a producer-defined kind from a small set (SPEC v2
+# rule 5), not content. Its value ("refund") naturally shares a word with the
+# message and description, so it is left out of the leak surface here and
+# checked against this set instead (test_type_is_a_known_low_cardinality_kind).
+KNOWN_TYPES = {"refund"}
+
+
 def content_surface(out):
     """Every exported attribute value plus span and event names, lower-cased.
-    Generated ids and timestamps are left out (they are random hex/time)."""
+    Generated ids and timestamps are left out (they are random hex/time), and so
+    is the gen_ai.commitment.type value (see KNOWN_TYPES)."""
     parts = []
     for r in out["records"]:
         parts.append(r["event_name"])
-        parts += [str(v) for v in (r["attributes"] or {}).values()]
+        parts += [str(v) for k, v in (r["attributes"] or {}).items() if k != "gen_ai.commitment.type"]
         parts += [str(v) for v in r["resource"]["attributes"].values()]
     for sp in out["spans"]:
         parts.append(sp["name"])
