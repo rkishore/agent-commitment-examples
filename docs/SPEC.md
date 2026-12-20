@@ -1,7 +1,7 @@
 # Provisional spec: `gen_ai.commitment` event (issue #866)
 
-Status: v2.1 (2026-12-20). Provisional draft for implementation in examples.
-Provisional; not an OpenTelemetry document; names are placeholders for discussion
+Status: v2.1 (2026-12-20). Provisional draft for implementation in examples;
+not an OpenTelemetry document; names are placeholders for discussion
 in [#866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866). Everything here is `development` stability. Names below are the
 single source of truth for the examples in this repository; implement them
 verbatim.
