@@ -112,7 +112,8 @@ SPEC v2.1 §6 variants (a) revision, (b) producer collision, (c) replacement wit
 
 ## Credits
 
-- Scenario 1 is based on the synthetic refund case that [@rajeshsoma-git](https://github.com/rajeshsoma-git) proposed in #866 (three message references, two commitments, unknown without IDs). It is self-contained here. He has since published a fixture repo; it has no licence yet, so nothing is taken from it, and these examples will be aligned with it once it has one.
+- Scenario 1 is based on the synthetic refund case that [@rajeshsoma-git](https://github.com/rajeshsoma-git) proposed in #866 (three message references, two commitments, unknown without IDs).
+- [@rajeshsoma-git](https://github.com/rajeshsoma-git) published the [genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture), 16 synthetic correlation cases including repeated commitments, separate commitments with identical details, missing IDs, producer ID collisions and conditional commitments. It shaped the producer-scoped identity and the pending §6 variants in SPEC v2.1. It has no licence yet, so no code or data is taken from it; these examples will be aligned with it once it has one.
 - The layout (short scenario scripts, a provisional JSON Schema for the attributes object, pytest checks) follows his [agent-authorization-decision-examples](https://github.com/rajeshsoma-git/agent-authorization-decision-examples) prototype for #766/#844, so #844 reviewers find it familiar. No code was copied from it.
 
 ## Licence
