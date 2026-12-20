@@ -120,6 +120,39 @@ def summarise(records: Iterable[dict]) -> dict:
     }
 
 
+def message_reference_groups(records: Iterable[dict]) -> dict:
+    """Message references grouped by producer-scoped identity (rules 3-4).
+
+    `groups` lists each (producer, `gen_ai.commitment.id`) with the
+    `gen_ai.commitment.message.id` of every event that carries it, one entry per
+    event (repeats are kept). `unresolved` lists (producer or None, message ID)
+    for each event without an ID or identifiable producer, one entry per event,
+    never merged. Supersession is not applied here; see `summarise`. Output is
+    sorted, so it does not depend on arrival order.
+    """
+    groups: dict[tuple, list] = {}
+    unresolved = []
+    for e in records:
+        if e.get("event_name") != COMMITMENT_EVENT:
+            continue
+        a = e.get("attributes") or {}
+        producer = producer_of(e)
+        msg = a.get(COMMITMENT_MESSAGE_ID)
+        if COMMITMENT_ID not in a or producer is None:
+            unresolved.append((producer, msg))
+        else:
+            groups.setdefault((producer, a[COMMITMENT_ID]), []).append(msg)
+
+    def pkey(producer):
+        return (producer[0] or "", producer[1]) if producer else ("", "")
+
+    return {
+        "groups": [{"producer": p, "id": cid, "message_ids": sorted(m, key=lambda x: x or "")}
+                   for (p, cid), m in sorted(groups.items(), key=lambda kv: (pkey(kv[0][0]), str(kv[0][1])))],
+        "unresolved": sorted(unresolved, key=lambda u: (u[0] is not None, pkey(u[0]), u[1] or "")),
+    }
+
+
 def _records(lines: Iterable[str]) -> list[dict]:
     out = []
     for line in lines:

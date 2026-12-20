@@ -1,8 +1,8 @@
 """Scenario 1: a repeated commitment vs a separate one.
 
 The SPEC v2.2 section 6 reference scenario (docs/SPEC.md), based on rajeshsoma-git's
-synthetic case in issue #866. Self-contained here; nothing is derived from his
-fixture repo, which has no licence yet. Prototype example only.
+synthetic case in issue #866. Self-contained here; this script is not derived
+from his fixture repo (tests/fixture/ adapts that). Prototype example only.
 
 Mon: the agent commits to refund order A by Friday          -> C1
 Tue: the agent repeats that same commitment                 -> C1 again

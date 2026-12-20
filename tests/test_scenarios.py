@@ -249,7 +249,7 @@ def test_emitter_rejects_supersession_misuse():
 
 def test_emitter_allows_supersedes_id_without_message_reference():
     # SPEC v2.2 rule 2: supersedes.id MAY be set alone (emitter validation only;
-    # how a summary reads it waits for the licensed fixture).
+    # summary reading is in test_spec_variants.py, variant (c)).
     from commitment_examples.telemetry import emit_commitment, invoke_agent, pipeline
     with pipeline() as p:
         with invoke_agent(p, agent_name="a", agent_id=None, conversation_id="c", at="2026-12-14T10:00:00-05:00"):

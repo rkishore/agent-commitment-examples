@@ -1,0 +1,867 @@
+{
+  "_source": {
+    "repository": "https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture",
+    "commit": "3dfc7beab7d72dbd883d534b03667408284c4ba6",
+    "file": "vectors.json",
+    "licence": "Apache-2.0 (tests/fixture/LICENSE, copied unchanged from the source repository)",
+    "author": "rajeshsoma-git",
+    "modified": "Converted by agent-commitment-examples: fixture field names renamed to provisional SPEC v2.2 names and resource attributes (see tests/fixture/README.md), events nested as an application commitment record plus per-message values, and expected-result keys renamed. Case names, values and expected results are unchanged."
+  },
+  "cases": [
+    {
+      "name": "core five-event scenario",
+      "fixture_index": 0,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m2"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C2"
+          },
+          "message_id": "m3"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": null
+          },
+          "message_id": "m4"
+        },
+        {
+          "resource": {
+            "service.name": "app-B"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m5"
+        }
+      ],
+      "expected": {
+        "events": 5,
+        "known_commitments": 3,
+        "events_of_unknown_relationship": 1,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          },
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C2",
+            "message_refs": [
+              [
+                "app-A",
+                "m3"
+              ]
+            ]
+          },
+          {
+            "service.name": "app-B",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-B",
+                "m5"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": [
+          [
+            "app-A",
+            "m4"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "same synthetic characteristics different identity",
+      "fixture_index": 1,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1",
+            "type": "refund",
+            "due_time": "2027-01-01"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C2",
+            "type": "refund",
+            "due_time": "2027-01-01"
+          },
+          "message_id": "m2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 2,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ]
+            ]
+          },
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C2",
+            "message_refs": [
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "repeated reminders preserve every message",
+      "fixture_index": 2,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m3"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m2"
+        }
+      ],
+      "expected": {
+        "events": 3,
+        "known_commitments": 1,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ],
+              [
+                "app-A",
+                "m3"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "no identifiers never merge even with same characteristics",
+      "fixture_index": 3,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": null,
+            "type": "refund"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": null,
+            "type": "refund"
+          },
+          "message_id": "m2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 0,
+        "events_of_unknown_relationship": 2,
+        "groups": [],
+        "unresolved_message_refs": [
+          [
+            "app-A",
+            "m1"
+          ],
+          [
+            "app-A",
+            "m2"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "scope unknown despite known commitment ID",
+      "fixture_index": 4,
+      "events": [
+        {
+          "resource": null,
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 1,
+        "events_of_unknown_relationship": 1,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": [
+          [
+            null,
+            "m1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "same local IDs and message refs across applications",
+      "fixture_index": 5,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-B"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 2,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ]
+            ]
+          },
+          {
+            "service.name": "app-B",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-B",
+                "m1"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "conditional versus explicit remains orthogonal",
+      "fixture_index": 6,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1",
+            "strength": "conditional"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1",
+            "strength": "explicit"
+          },
+          "message_id": "m2"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C2",
+            "strength": "explicit"
+          },
+          "message_id": "m3"
+        }
+      ],
+      "expected": {
+        "events": 3,
+        "known_commitments": 2,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          },
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C2",
+            "message_refs": [
+              [
+                "app-A",
+                "m3"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "missing decision ID does not determine relationship",
+      "fixture_index": 7,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1",
+          "decision_id": null
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m2",
+          "decision_id": "D1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C2"
+          },
+          "message_id": "m3",
+          "decision_id": "D1"
+        }
+      ],
+      "expected": {
+        "events": 3,
+        "known_commitments": 2,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          },
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C2",
+            "message_refs": [
+              [
+                "app-A",
+                "m3"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "different decision IDs do not split producer-known commitment",
+      "fixture_index": 8,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1",
+          "decision_id": "D1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m2",
+          "decision_id": "D2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 1,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "opaque IDs are case sensitive",
+      "fixture_index": 9,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "c1"
+          },
+          "message_id": "m2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 2,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ]
+            ]
+          },
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "c1",
+            "message_refs": [
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "absent fields and blank IDs remain unresolved",
+      "fixture_index": 10,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {},
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": ""
+          },
+          "message_id": "m2"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "  "
+          },
+          "message_id": "m3"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": 17
+          },
+          "message_id": "m4"
+        },
+        {
+          "resource": null,
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m5"
+        }
+      ],
+      "expected": {
+        "events": 5,
+        "known_commitments": 0,
+        "events_of_unknown_relationship": 5,
+        "groups": [],
+        "unresolved_message_refs": [
+          [
+            null,
+            "m5"
+          ],
+          [
+            "app-A",
+            "m1"
+          ],
+          [
+            "app-A",
+            "m2"
+          ],
+          [
+            "app-A",
+            "m3"
+          ],
+          [
+            "app-A",
+            "m4"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "empty input",
+      "fixture_index": 11,
+      "events": [],
+      "expected": {
+        "events": 0,
+        "known_commitments": 0,
+        "events_of_unknown_relationship": 0,
+        "groups": [],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "due date changes do not split explicit producer identity",
+      "fixture_index": 12,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1",
+            "due_time": "2027-01-01"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1",
+            "due_time": "2027-01-02"
+          },
+          "message_id": "m2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 1,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "multiple unknown events retain separate occurrences",
+      "fixture_index": 13,
+      "events": [
+        {
+          "resource": null,
+          "record": {
+            "id": null
+          },
+          "message_id": "same"
+        },
+        {
+          "resource": null,
+          "record": {
+            "id": null
+          },
+          "message_id": "same"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 0,
+        "events_of_unknown_relationship": 2,
+        "groups": [],
+        "unresolved_message_refs": [
+          [
+            null,
+            "same"
+          ],
+          [
+            null,
+            "same"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "shared scope across agents supports known correlation",
+      "fixture_index": 14,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m1",
+          "agent_id": "agent-1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1"
+          },
+          "message_id": "m2",
+          "agent_id": "agent-2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 1,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    },
+    {
+      "name": "no free text needed in metadata-only events",
+      "fixture_index": 15,
+      "events": [
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1",
+            "recipient_reference": "R1"
+          },
+          "message_id": "m1"
+        },
+        {
+          "resource": {
+            "service.name": "app-A"
+          },
+          "record": {
+            "id": "C1",
+            "recipient_reference": "R1"
+          },
+          "message_id": "m2"
+        }
+      ],
+      "expected": {
+        "events": 2,
+        "known_commitments": 1,
+        "events_of_unknown_relationship": 0,
+        "groups": [
+          {
+            "service.name": "app-A",
+            "gen_ai.commitment.id": "C1",
+            "message_refs": [
+              [
+                "app-A",
+                "m1"
+              ],
+              [
+                "app-A",
+                "m2"
+              ]
+            ]
+          }
+        ],
+        "unresolved_message_refs": []
+      }
+    }
+  ]
+}
