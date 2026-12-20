@@ -1,7 +1,7 @@
 """Expected counts and correlation for each scenario."""
 
 from commitment_examples.summarise import summarise
-from conftest import commitment_events
+from conftest import commitment_events, turns_of
 
 
 def test_s1_repeated_vs_separate_counts(s1):
@@ -10,6 +10,7 @@ def test_s1_repeated_vs_separate_counts(s1):
         "events": 3,
         "message_references": 3,
         "distinct_commitment_ids": 2,
+        "replaced_commitment_ids": 0,
         "events_without_id": 0,
         "events_without_producer": 0,
         "commitments": 2,
@@ -21,11 +22,13 @@ def test_s1_repeated_vs_separate_counts(s1):
 
 def test_s1_type_and_strength_as_in_spec_section_6(s1):
     for with_ids in (True, False):
-        for e in commitment_events(s1.run(with_ids=with_ids)):
+        for e, t in zip(commitment_events(s1.run(with_ids=with_ids)), turns_of(s1)):
             a = e["attributes"]
             assert a["gen_ai.commitment.type"] == "refund"
             assert a["gen_ai.commitment.strength"] == "explicit"
-            # SPEC v2 rule 6: explicit with no decision link is a valid commitment.
+            # SPEC v2.1 rule 11: read from the application's commitment record.
+            assert (a["gen_ai.commitment.type"], a["gen_ai.commitment.strength"]) == (t["type"], t["strength"])
+            # SPEC v2.1 rule 6: explicit with no decision link is a valid commitment.
             assert "gen_ai.authorization.decision.id" not in a
 
 
@@ -45,7 +48,7 @@ def test_every_scenario_names_its_producer_on_the_resource(s1, s2, s3, s4):
 
 
 def test_summary_never_claims_unchanged_terms(s1):
-    # SPEC v2 rule 2: a repeated ID asserts identity only.
+    # SPEC v2.1 rule 2: a repeated ID asserts identity only.
     s = summarise(s1.run()["records"])
     assert not any("unchanged" in k or "same_terms" in k for k in s)
 
@@ -87,7 +90,7 @@ def test_mixed_identified_and_unidentified_total_is_unknown():
 
 
 def test_id_without_identifiable_producer_does_not_establish_identity():
-    # SPEC v2 rule 3: when the producer cannot be identified, the ID alone does
+    # SPEC v2.1 rule 3: when the producer cannot be identified, the ID alone does
     # not establish identity across events. Missing service.name and the SDK
     # default unknown_service both count as unidentifiable.
     recs = [
@@ -156,8 +159,9 @@ def test_child_spans_inside_parent_window(s3):
 
 
 def test_due_time_exported_exactly_as_stated(s1, s2, s3, s4):
-    # SPEC v2 rule 10: no more precise than stated; a date stays a date.
-    for out, turns in ((s1.run(), s1.TURNS), (s2.run(), s2.TURNS), (s3.run(), [s3.TURN]), (s4.run(), [s4.TURN])):
+    # SPEC v2.1 rule 10: no more precise than stated; a date stays a date.
+    for out, turns in ((s1.run(), turns_of(s1)), (s2.run(), turns_of(s2)), (s3.run(), turns_of(s3)),
+                       (s4.run(), turns_of(s4))):
         got = [e["attributes"]["gen_ai.commitment.due_time"] for e in commitment_events(out)]
         assert got == [t["due_time"] for t in turns]
     assert all(len(e["attributes"]["gen_ai.commitment.due_time"]) == 10 for e in commitment_events(s1.run()))
@@ -167,7 +171,7 @@ def test_due_time_absent_when_none_stated():
     from commitment_examples.telemetry import emit_commitment, invoke_agent, pipeline
     with pipeline() as p:
         with invoke_agent(p, agent_name="a", agent_id=None, conversation_id="c", at="2026-12-14T10:00:00-05:00"):
-            emit_commitment(p, at="2026-12-14T10:00:01-05:00", commitment_id="C9", message_id="msg-9")
+            emit_commitment(p, {"id": "C9"}, at="2026-12-14T10:00:01-05:00", message_id="msg-9")
         recs = p.exported_records()
     assert "gen_ai.commitment.due_time" not in recs[0]["attributes"]
 
@@ -178,7 +182,7 @@ def test_emitter_rejects_invalid_due_time():
     with pipeline() as p:
         for bad in ("Friday", "2026-02-30", "2026-12-18T17:00:00"):
             with pytest.raises(ValueError):
-                emit_commitment(p, at="2026-12-14T10:00:00-05:00", due_time=bad)
+                emit_commitment(p, {"due_time": bad}, at="2026-12-14T10:00:00-05:00")
         assert p.exported_records() == []
 
 
@@ -188,7 +192,7 @@ def test_emitter_rejects_strength_outside_enum():
     with pipeline() as p:
         for bad in ("firm", "Explicit", ""):
             with pytest.raises(ValueError):
-                emit_commitment(p, at="2026-12-14T10:00:00-05:00", strength=bad)
+                emit_commitment(p, {"strength": bad}, at="2026-12-14T10:00:00-05:00")
         assert p.exported_records() == []
 
 
@@ -211,3 +215,27 @@ def test_summariser_reads_script_stdout(s1):
     s1.run(echo=buf)
     buf.write('# summary\n{\n  "x": 1\n}\n')
     assert summarise(_records(buf.getvalue().splitlines()))["commitments"] == 2
+
+
+def test_emitter_takes_type_and_strength_only_from_the_record():
+    # SPEC v2.1 rule 11: no per-call parameter for commitment fields, so they
+    # cannot be hard-coded at the emit call.
+    import inspect
+    from commitment_examples.telemetry import emit_commitment
+    params = set(inspect.signature(emit_commitment).parameters)
+    assert "record" in params
+    assert not params & {"commitment_id", "commitment_type", "strength", "due_time", "description",
+                         "supersedes_message_id", "supersedes_id"}
+
+
+def test_emitter_rejects_supersedes_id_misuse():
+    # SPEC v2.1 rule 2: supersedes.id goes with supersedes.message.id and
+    # differs from the event's own ID (a revision omits it).
+    import pytest
+    from commitment_examples.telemetry import emit_commitment, pipeline
+    with pipeline() as p:
+        for bad in ({"id": "C3", "supersedes_id": "C2"},
+                    {"id": "C1", "supersedes_message_id": "msg-1", "supersedes_id": "C1"}):
+            with pytest.raises(ValueError):
+                emit_commitment(p, bad, at="2026-12-14T10:00:00-05:00")
+        assert p.exported_records() == []

@@ -5,7 +5,7 @@ Both matchers run on the same exported events from one scenario 1 run.
 - by_content joins each event's `gen_ai.commitment.message.id` to the
   application's message store and order records (which stay out of
   telemetry) and keys on (promise wording, amount, due_time). This is the
-  matching SPEC v2 rule 4 rules out.
+  matching SPEC v2.1 rule 4 rules out.
 - by_id keys on `gen_ai.commitment.id`.
 
 The agent's sentence is identical on all three days and both orders are $150
@@ -40,7 +40,7 @@ def test_content_merges_c2_into_c1_while_id_keeps_them_apart(s1):
 def test_control_detects_an_emitter_that_reuses_c1_for_wednesday(s1, monkeypatch):
     # Mutation check: if the producer wrongly reused C1 for Wednesday, the ID
     # count would drop to 1 and the assertion above (== 2) would fail.
-    monkeypatch.setitem(s1.TURNS[2], "commitment_id", "C1")
+    monkeypatch.setitem(s1.COMMITMENTS["refund-B"], "id", "C1")
     events = commitment_events(s1.run(with_ids=True))
     assert by_id(events) == 1
     assert by_id(events) != 2

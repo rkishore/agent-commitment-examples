@@ -2,7 +2,7 @@
 
 Runnable examples of one idea. An AI agent tells a user that it will do something ("I'll refund $150 by Friday"). The application records that commitment as a telemetry event on the agent's turn, so it can be counted, listed, and traced back to the exact turn and message.
 
-This is a prototype for [issue #866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866) in the OpenTelemetry GenAI semantic conventions. It is a personal prototype. It is not an OpenTelemetry project and it is not endorsed by OpenTelemetry. Nothing here is an adopted convention. Every name is a provisional placeholder taken from a draft spec for #866, **provisional SPEC v2** (2026-12-20, `development` stability), and may change. SPEC v2 follows the 2026-12-19/20 replies on #866: it adds commitment type and strength, makes commitment IDs producer-scoped, says a repeated ID does not mean unchanged terms, and decouples the event from #844.
+This is a prototype for [issue #866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866) in the OpenTelemetry GenAI semantic conventions. It is a personal prototype. It is not an OpenTelemetry project and it is not endorsed by OpenTelemetry. Nothing here is an adopted convention. Every name is a provisional placeholder taken from a draft spec for #866, **provisional SPEC v2.1** (2026-12-20, `development` stability), and may change. The spec is in [`docs/SPEC.md`](docs/SPEC.md); **the code implements SPEC v2.1**. SPEC v2 followed the 2026-12-19/20 replies on #866: it added commitment type and strength, made commitment IDs producer-scoped, said a repeated ID does not mean unchanged terms, and decoupled the event from #844. v2.1 adds `gen_ai.commitment.supersedes.id` for a replacement under a new ID, makes identity always (`service.namespace` if set, `service.name`, ID), and requires type and strength to be read from the application's own commitment record (rule 11).
 
 **Out of scope:** how a producer decides that a message holds a commitment, and whether a commitment was kept, fulfilled, cancelled or is overdue. There is no detector here. Each scenario script hard-codes which turns hold a commitment and calls the emitter for them.
 
@@ -19,38 +19,40 @@ One log event, `gen_ai.commitment`, per commitment stated in an agent turn, new,
 | `gen_ai.commitment.recipient.reference` | recommended |
 | `gen_ai.commitment.message.id` | conditionally required: if available |
 | `gen_ai.commitment.supersedes.message.id` | recommended: when the message replaces terms stated in an earlier message |
+| `gen_ai.commitment.supersedes.id` | recommended: when this commitment replaces an earlier one that had a different ID |
 | `gen_ai.commitment.description` | opt-in, gated by content capture |
 | `gen_ai.response.id` | recommended: when available |
 | `gen_ai.conversation.id` | conditionally required: when available |
 | `gen_ai.agent.id` | conditionally required: if applicable |
 | `gen_ai.agent.name` | conditionally required: when available |
 
-The resource attributes `service.namespace` (when set) and `service.name` identify the producer. They are not event attributes. `gen_ai.authorization.decision.id` is **not part of the base event**: SPEC v2 adds it only once #844 merges (see "Dependency on #844").
+The resource attributes `service.namespace` (when set) and `service.name` identify the producer. They are not event attributes. `gen_ai.authorization.decision.id` is **not part of the base event**: SPEC v2.1 adds it only once #844 merges (see "Dependency on #844").
 
 Rules the examples follow:
 
 - A repeat of a commitment reuses its `gen_ai.commitment.id`. A new commitment gets a new one, even when its wording, amount and due time match an earlier one.
-- A repeated ID asserts identity only, not unchanged terms. Each event carries the terms as stated in its own message. `gen_ai.commitment.supersedes.message.id` marks a message that replaces earlier terms, and its absence does not mean the terms are unchanged.
-- IDs are producer-scoped. Identity is the pair (producer, `gen_ai.commitment.id`), where the producer is `service.namespace` (when set) plus `service.name` from the resource. If the producer cannot be identified, the ID alone does not establish identity.
+- A repeated ID asserts identity only, not unchanged terms. Each event carries the terms as stated in its own message. `gen_ai.commitment.supersedes.message.id` marks a message that replaces earlier terms, and its absence does not mean the terms are unchanged. A replacement under a new ID also sets `gen_ai.commitment.supersedes.id`; the pair names exactly one earlier event, and the replaced ID is no longer counted as a current commitment.
+- IDs are producer-scoped. Identity is always (`service.namespace` if set, `service.name`, `gen_ai.commitment.id`), from the resource. A missing or default `service.name` (`unknown_service`, `unknown_service:<process>`) does not identify a producer, and IDs from such events are not used for identity.
 - `gen_ai.commitment.type` is a small producer-defined set of kinds and carries no amounts, order numbers, customer details or free text.
+- Type and strength are read from the application's own commitment record, never hard-coded at the emit call (rule 11). Each scenario keeps a small in-memory `COMMITMENTS` dict that stands in for those records. `emit_commitment(p, record, ...)` reads the ID, type, strength, due time, recipient reference, supersession references and description from the record. Only per-message values (message ID, response ID, conversation, agent, timestamp) are passed at the call.
 - `gen_ai.commitment.strength` describes how the commitment was stated, not whether it was authorized. An `explicit` commitment with no authorization decision behind it is valid and worth recording. The condition of a `conditional` commitment is never recorded.
 - Events without `gen_ai.commitment.id` carry no identity. They are not merged, and identity is not inferred from description, due time, amount or recipient. Their relationship is **unknown**.
 - `gen_ai.commitment.due_time` is set only when a due time is stated, and is no more precise than stated: `2026-12-18` for "by Friday", `2026-12-18T17:00:00-05:00` for "by 5pm Eastern".
 - IDs and the recipient reference carry no message text, amounts or direct personal identifiers.
 - The event is correlation, not a durable record, and it does not mean the commitment was authorized or kept.
 
-`schema/gen_ai.commitment.schema.json` is a provisional JSON Schema for the event's attributes object (not the full log record), with each attribute's requirement level in `x-requirement-level`. Attributes from other namespaces are allowed, as on any OpenTelemetry event. Within `gen_ai.commitment.*`, only the eight SPEC v2 names are accepted, so a misspelt or off-spec commitment attribute (such as `gen_ai.commitment.due`) fails validation. `gen_ai.commitment.strength` is checked against its enum. The schema also lists `gen_ai.authorization.decision.id`, marked "depends on #844; not part of the base event", to document scenario 3. It would be accepted anyway as an attribute from another namespace. The `due_time` pattern checks shape and ranges. The emitter and tests also parse the value, which rejects impossible dates such as `2026-02-30`.
+`schema/gen_ai.commitment.schema.json` is a provisional JSON Schema for the event's attributes object (not the full log record), with each attribute's requirement level in `x-requirement-level`. Attributes from other namespaces are allowed, as on any OpenTelemetry event. Within `gen_ai.commitment.*`, only the nine SPEC v2.1 names are accepted, so a misspelt or off-spec commitment attribute (such as `gen_ai.commitment.due`) fails validation. `gen_ai.commitment.strength` is checked against its enum. The schema also lists `gen_ai.authorization.decision.id`, marked "depends on #844; not part of the base event", to document scenario 3. It would be accepted anyway as an attribute from another namespace. The `due_time` pattern checks shape and ranges. The emitter and tests also parse the value, which rejects impossible dates such as `2026-02-30`.
 
 ## Scenarios
 
 All scenarios run as one producer: `service.namespace` `shop`, `service.name` `support-agent`.
 
-- `examples/repeated_vs_separate.py`: the SPEC v2 §6 reference scenario. Monday the agent commits to refund order A by Friday (C1), Tuesday it repeats that commitment (C1 again), Wednesday it commits to refund order B with the same amount and date (C2). The agent's sentence is the same each day ("I'll refund your $150 by Friday."). Which order it means comes from the conversation and the application's order records. Every event has `gen_ai.commitment.type` `refund` and `gen_ai.commitment.strength` `explicit`, and none has a decision link. Result: 3 message references, 2 commitments. `--no-ids` runs the same turns without IDs. The result is 3 message references and an unknown relationship, not 1, 2 or 3 commitments.
+- `examples/repeated_vs_separate.py`: the SPEC v2.1 §6 reference scenario. Monday the agent commits to refund order A by Friday (C1), Tuesday it repeats that commitment (C1 again), Wednesday it commits to refund order B with the same amount and date (C2). The agent's sentence is the same each day ("I'll refund your $150 by Friday."). Which order it means comes from the conversation and the application's order records. Every event has `gen_ai.commitment.type` `refund` and `gen_ai.commitment.strength` `explicit`, read from the application's commitment records, and none has a decision link. Result: 3 message references, 2 commitments. `--no-ids` runs the same turns with records that hold no IDs. The result is 3 message references and an unknown relationship, not 1, 2 or 3 commitments.
 - `examples/no_commitment_id.py`: two different commitments with no IDs. They are not merged, and the relationship is unknown.
-- `examples/backed_by_decision.py`: **depends on #844; not part of the base event.** It demonstrates the optional decision link that SPEC v2 §5.3 adds once #844 merges: a #844 `gen_ai.authorization.decision` event, an `execute_tool` span and a `gen_ai.commitment` event in one `invoke_agent` trace, joined by `gen_ai.authorization.decision.id`. The outcome is read from the decision event. The commitment does not repeat it.
+- `examples/backed_by_decision.py`: **depends on #844; not part of the base event.** It demonstrates the optional decision link that SPEC v2.1 §5.3 adds once #844 merges: a #844 `gen_ai.authorization.decision` event, an `execute_tool` span and a `gen_ai.commitment` event in one `invoke_agent` trace, joined by `gen_ai.authorization.decision.id`. The outcome is read from the decision event. The commitment does not repeat it.
 - `examples/metadata_only.py`: content capture off (the default). The application supplies a description, the emitter drops it, and the output holds only IDs, the due date and references.
 
-`src/commitment_examples/summarise.py` is a small reader of the exported records. It counts message references and distinct (producer, `gen_ai.commitment.id`) pairs, taking the producer from each record's resource. It reports the relationship as "unknown" for events without an ID and for events whose producer cannot be identified (no `service.name`, or the SDK default `unknown_service`). It counts commitments only and says nothing about whether their terms changed. It reads telemetry and does not look at messages.
+`src/commitment_examples/summarise.py` is a small reader of the exported records. It counts message references and distinct (`service.namespace`, `service.name`, `gen_ai.commitment.id`) identities, taking the producer from each record's resource. It reports the relationship as "unknown" for events without an ID and for events whose producer cannot be identified (no `service.name`, or the SDK default `unknown_service` / `unknown_service:<process>`). When an event's `supersedes.message.id` and `supersedes.id` resolve to an earlier event of the same producer (and conversation, when set), the replaced ID is reported in `replaced_commitment_ids` and is not counted in `commitments`. It counts commitments only and says nothing about whether their terms changed. It reads telemetry and does not look at messages.
 
 ## Content capture
 
@@ -83,7 +85,8 @@ uv run pytest
 The tests check:
 
 - the expected counts for each scenario;
-- type `refund` and strength `explicit` on scenario 1, the strength enum, and that every scenario names its producer on the resource;
+- type `refund` and strength `explicit` on scenario 1, equal to the application's commitment record, the strength enum, and that every scenario names its producer on the resource;
+- that `emit_commitment` has no per-call parameter for type, strength or other commitment fields (rule 11), and that it rejects `supersedes.id` without `supersedes.message.id` or equal to the event's own ID;
 - that identity is (producer, ID), and that an ID without an identifiable producer gives "unknown";
 - that each event is correlated to its `invoke_agent` span;
 - the decision join in scenario 3 (depends on #844), and that no other scenario carries a decision link;
@@ -91,21 +94,21 @@ The tests check:
 - that every emitted event validates against the schema;
 - that each exported due time is exactly as stated: a date stays a date, and no due time means no attribute;
 - that IDs follow an opaque prototype convention (`C<n>`, `msg-…`, `resp-…`, `cust-<n>`) and share no token with the message or description;
-- that the schema accepts the SPEC v2 names and rejects off-spec ones such as `gen_ai.commitment.due` or a `gen_ai.commitment.condition`;
+- that the schema accepts the SPEC v2.1 names and rejects off-spec ones such as `gen_ai.commitment.due` or a `gen_ai.commitment.condition`;
 - with capture off, that no distinctive word, number or "order X" reference from the message store or descriptions appears in any exported attribute or span name, and that only allowlisted metadata keys are exported. The check treats `_` as part of a word, so a tool name like `issue_refund` is not counted as leaking "refund". The `gen_ai.commitment.type` value is left out of this check, because `refund` is a producer-defined kind, not content; it is checked against a small known set instead;
-- a negative control. Both matchers run on the same exported events from one scenario 1 run. Content matching joins each event's `gen_ai.commitment.message.id` to the application's message store and order records, which stay out of telemetry, and keys on the promise wording, amount and `gen_ai.commitment.due_time`. That wrongly merges C2 into C1 and gives 1 commitment. ID matching on `gen_ai.commitment.id` gives 2. A mutation check confirms the ID count drops to 1 if Wednesday reuses C1.
+- a negative control. Both matchers run on the same exported events from one scenario 1 run. Content matching joins each event's `gen_ai.commitment.message.id` to the application's message store and order records, which stay out of telemetry, and keys on the promise wording, amount and `gen_ai.commitment.due_time`. That wrongly merges C2 into C1 and gives 1 commitment. ID matching on `gen_ai.commitment.id` gives 2. A mutation check confirms the ID count drops to 1 if the order B record reuses C1.
 
 Trace ids, span ids and observed timestamps change on every run. Event timestamps are fixed to the scenario's message times.
 
 ## Dependency on #844
 
-The base `gen_ai.commitment` event does not depend on #844. `gen_ai.authorization.decision.id` and the `gen_ai.authorization.decision` event come from [PR #844](https://github.com/open-telemetry/semantic-conventions-genai/pull/844), which is still open. SPEC v2 §5.3 adds the decision link to the event only once #844 merges. Until then, scenario 3 is a demonstration of that optional link, marked "depends on #844; not part of the base event" here, in its docstring and in the schema. It emits only #844's required attributes plus `gen_ai.tool.call.id`. If #844 renames or reshapes them, these examples will follow.
+The base `gen_ai.commitment` event does not depend on #844. `gen_ai.authorization.decision.id` and the `gen_ai.authorization.decision` event come from [PR #844](https://github.com/open-telemetry/semantic-conventions-genai/pull/844), which is still open. SPEC v2.1 §5.3 adds the decision link to the event only once #844 merges. Until then, scenario 3 is a demonstration of that optional link, marked "depends on #844; not part of the base event" here, in its docstring and in the schema. It emits only #844's required attributes plus `gen_ai.tool.call.id`. If #844 renames or reshapes them, these examples will follow.
 
 A missing decision ID never means a commitment was unauthorized or denied, and a decision ID never splits or merges commitments.
 
 ## Pending
 
-SPEC v2 §6 adds two variants that are not implemented here yet: **(a) revision** (a later message keeps C1 with new terms and `gen_ai.commitment.supersedes.message.id`) and **(b) producer collision** (a second producer also uses C1). The emitter and schema already accept `gen_ai.commitment.supersedes.message.id`, and the summariser already keys identity on (producer, ID), but no scenario or test exercises either variant yet. The scenarios and test cases for them will be added and aligned with rajeshsoma-git's [genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture) once that repo has a licence. Nothing here is derived from it.
+SPEC v2.1 §6 variants (a) revision, (b) producer collision, (c) replacement with a new ID, (d) amount-only revision and (e) conditional and omitted strength are not implemented as scenarios or test cases yet. The emitter and schema already accept both supersession attributes, and the summariser already keys identity on (`service.namespace`, `service.name`, ID) and resolves a new-ID replacement, but no scenario or test exercises these variants. They will be added and aligned with rajeshsoma-git's [genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture) once that repo has a licence. Nothing here is derived from it.
 
 ## Credits
 

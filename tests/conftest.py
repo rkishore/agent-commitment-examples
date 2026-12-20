@@ -43,14 +43,21 @@ def commitment_events(out):
     return [r for r in out["records"] if r["event_name"] == "gen_ai.commitment"]
 
 
+def turns_of(mod):
+    """Each turn of a scenario joined with the application commitment record it
+    refers to (what the emitter reads, SPEC v2.1 rule 11), so tests can compare
+    exported values with the record."""
+    return [{**mod.COMMITMENTS[t["commitment"]], **t} for t in mod.TURNS]
+
+
 def all_runs(s1, s2, s3, s4, **kw):
     """Every scenario and variant, as (label, output, turns)."""
     return [
-        ("s1-ids", s1.run(with_ids=True, **kw), s1.TURNS),
-        ("s1-no-ids", s1.run(with_ids=False, **kw), s1.TURNS),
-        ("s2", s2.run(**kw), s2.TURNS),
-        ("s3", s3.run(**kw), [s3.TURN]),
-        ("s4", s4.run(**kw), [s4.TURN]),
+        ("s1-ids", s1.run(with_ids=True, **kw), turns_of(s1)),
+        ("s1-no-ids", s1.run(with_ids=False, **kw), turns_of(s1)),
+        ("s2", s2.run(**kw), turns_of(s2)),
+        ("s3", s3.run(**kw), turns_of(s3)),
+        ("s4", s4.run(**kw), turns_of(s4)),
     ]
 
 
@@ -69,7 +76,7 @@ def fragments(*texts):
     return out
 
 
-# gen_ai.commitment.type is a producer-defined kind from a small set (SPEC v2
+# gen_ai.commitment.type is a producer-defined kind from a small set (SPEC v2.1
 # rule 5), not content. Its value ("refund") naturally shares a word with the
 # message and description, so it is left out of the leak surface here and
 # checked against this set instead (test_type_is_a_known_low_cardinality_kind).

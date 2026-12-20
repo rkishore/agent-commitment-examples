@@ -1,10 +1,12 @@
 """OpenTelemetry wiring and the explicit `gen_ai.commitment` emitter.
 
 Prototype for issue #866 (open-telemetry/semantic-conventions-genai).
-Names follow the provisional SPEC v2 (development stability, not adopted).
+Names follow the provisional SPEC v2.1 in docs/SPEC.md (development stability,
+not adopted).
 
 There is no detector here. The application already knows that a message holds
-a commitment and calls `emit_commitment` for it.
+a commitment and calls `emit_commitment` for it, passing its own record of that
+commitment (SPEC v2.1 rule 11).
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import IO, Iterator
+from typing import IO, Iterator, Mapping
 
 from opentelemetry import trace
 from opentelemetry.logs import Logger, SeverityNumber
@@ -30,7 +32,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 
-# ---- Names (SPEC v2 section 3; verbatim) ------------------------------------
+# ---- Names (SPEC v2.1 section 3; verbatim) ------------------------------------
 
 COMMITMENT_EVENT = "gen_ai.commitment"
 COMMITMENT_ID = "gen_ai.commitment.id"
@@ -40,12 +42,13 @@ COMMITMENT_DUE_TIME = "gen_ai.commitment.due_time"
 COMMITMENT_RECIPIENT_REFERENCE = "gen_ai.commitment.recipient.reference"
 COMMITMENT_MESSAGE_ID = "gen_ai.commitment.message.id"
 COMMITMENT_SUPERSEDES_MESSAGE_ID = "gen_ai.commitment.supersedes.message.id"
+COMMITMENT_SUPERSEDES_ID = "gen_ai.commitment.supersedes.id"
 COMMITMENT_DESCRIPTION = "gen_ai.commitment.description"
 
-# gen_ai.commitment.strength enum members (SPEC v2 section 5.2).
+# gen_ai.commitment.strength enum members (SPEC v2.1 section 5.2).
 STRENGTH_VALUES = {"explicit", "conditional"}
 
-# Resource attributes that identify the producer for ID scope (SPEC v2 rule 3).
+# Resource attributes that identify the producer for ID scope (SPEC v2.1 rule 3).
 SERVICE_NAMESPACE = "service.namespace"
 SERVICE_NAME = "service.name"
 
@@ -60,7 +63,7 @@ TOOL_NAME = "gen_ai.tool.name"
 TOOL_CALL_ID = "gen_ai.tool.call.id"
 
 # From PR #844 (branch pr-844, 5955a9b). Depends on #844; not part of the base
-# commitment event. Used only by scenario 3 (SPEC v2 section 5.3).
+# commitment event. Used only by scenario 3 (SPEC v2.1 section 5.3).
 AUTHORIZATION_DECISION_EVENT = "gen_ai.authorization.decision"
 AUTHORIZATION_DECISION_ID = "gen_ai.authorization.decision.id"
 AUTHORIZATION_DECISION_OUTCOME = "gen_ai.authorization.decision.outcome"
@@ -84,7 +87,7 @@ def capture_content_mode(value: str | None = None) -> str:
 
 
 def content_on_events(mode: str) -> bool:
-    """SPEC v2 rule 7: description only with EVENT_ONLY or SPAN_AND_EVENT."""
+    """SPEC v2.1 rule 7: description only with EVENT_ONLY or SPAN_AND_EVENT."""
     return mode in {"EVENT_ONLY", "SPAN_AND_EVENT"}
 
 
@@ -96,7 +99,7 @@ DATETIME_RE = re.compile(rf"^{_DATE}T{_TIME}{_OFFSET}$")
 
 
 def is_valid_due_time(value: str) -> bool:
-    """SPEC v2 rule 10: `YYYY-MM-DD`, or a date-time with offset or Z.
+    """SPEC v2.1 rule 10: `YYYY-MM-DD`, or a date-time with offset or Z.
 
     Shape is checked by regex (same as the schema), then the value is parsed so
     impossible dates such as 2026-02-30 are rejected.
@@ -177,7 +180,7 @@ def pipeline(capture: str | None = None, echo: IO | None = None, *,
     """Build a private tracer/logger pair (no global state) for one scenario.
 
     `service_name` / `service_namespace` go on the resource and identify the
-    producer that scopes `gen_ai.commitment.id` (SPEC v2 rule 3). Without
+    producer that scopes `gen_ai.commitment.id` (SPEC v2.1 rule 3). Without
     `service_name` the SDK default (`unknown_service...`) applies, which the
     summariser treats as an unidentifiable producer.
 
@@ -243,68 +246,93 @@ def invoke_agent(p: Pipeline, *, agent_name: str, agent_id: str | None,
 # ---- Emitters ---------------------------------------------------------------
 
 
+# Fields of an application commitment record that the emitter reads. A record
+# is the application's own state for one commitment (the record that owns its
+# ID); it may hold other application fields, which are ignored. A field that is
+# absent or None is omitted from the event, never defaulted.
+RECORD_FIELDS = {
+    "id": COMMITMENT_ID,
+    "type": COMMITMENT_TYPE,
+    "strength": COMMITMENT_STRENGTH,
+    "due_time": COMMITMENT_DUE_TIME,
+    "recipient_reference": COMMITMENT_RECIPIENT_REFERENCE,
+    "supersedes_message_id": COMMITMENT_SUPERSEDES_MESSAGE_ID,
+    "supersedes_id": COMMITMENT_SUPERSEDES_ID,
+}
+
+
 def emit_commitment(
     p: Pipeline,
+    record: Mapping[str, str | None],
     *,
     at: str,
-    commitment_id: str | None = None,
-    commitment_type: str | None = None,
-    strength: str | None = None,
-    due_time: str | None = None,
-    recipient_reference: str | None = None,
     message_id: str | None = None,
-    supersedes_message_id: str | None = None,
-    description: str | None = None,
     decision_id: str | None = None,
     response_id: str | None = None,
     conversation_id: str | None = None,
     agent_id: str | None = None,
     agent_name: str | None = None,
 ) -> None:
-    """Record one `gen_ai.commitment` log event (SPEC v2 section 2).
+    """Record one `gen_ai.commitment` log event (SPEC v2.1 section 2).
 
     Called once per commitment stated in an agent turn, new, repeated or
     revised, inside the enclosing invoke_agent span so the SDK stamps its trace
     and span ids. `at` is when the message holding the commitment was produced.
-    Every argument is producer-supplied; absent values are omitted, not
-    defaulted. Each event carries the terms as stated in its own message: a
-    repeated `commitment_id` asserts identity only, not unchanged terms
-    (SPEC v2 rule 2). `description` is dropped unless content capture enables
-    events.
 
-    `strength` (`explicit` / `conditional`) describes how the commitment was
-    stated and is independent of authorization (SPEC v2 rule 6). Omit it when
-    unknown. There is no parameter for the condition: it is never recorded.
+    `record` is the application's own commitment record. The commitment ID,
+    type, strength, due time, recipient reference, supersession references and
+    description are read from it, never passed per call (SPEC v2.1 rule 11 and
+    section 6, "Runtime source of each attribute"). The message ID comes from
+    the application's message store, and conversation and agent identity from
+    the agent runtime; those are the keyword arguments. Absent values are
+    omitted, not defaulted. Each event carries the terms as stated in its own
+    message: a repeated ID asserts identity only, not unchanged terms (SPEC v2.1
+    rule 2). The description is dropped unless content capture enables events
+    (rule 7).
+
+    Strength (`explicit` / `conditional`) describes how the commitment was
+    stated and is independent of authorization (rule 6). A record without it
+    gives an event without it. There is no field for the condition: it is never
+    recorded.
+
+    Supersession (rule 2): a revision keeps the ID and sets only
+    `supersedes_message_id`; a replacement under a new ID sets both
+    `supersedes_message_id` and `supersedes_id`. The emitter rejects a
+    `supersedes_id` without `supersedes_message_id`, or equal to the record's
+    own ID.
 
     `decision_id` (`gen_ai.authorization.decision.id`) depends on #844 and is
-    not part of the base event (SPEC v2 section 5.3). It is an optional extra
+    not part of the base event (SPEC v2.1 section 5.3). It is an optional extra
     attribute used only by scenario 3. Its absence says nothing about whether
     the commitment was authorized.
     """
+    values = {k: record.get(k) for k in RECORD_FIELDS}
+    due_time, strength = values["due_time"], values["strength"]
     if due_time is not None and not is_valid_due_time(due_time):
         raise ValueError(f"due_time must be YYYY-MM-DD or a date-time with offset: {due_time!r}")
     if strength is not None and strength not in STRENGTH_VALUES:
         raise ValueError(f"strength must be one of {sorted(STRENGTH_VALUES)}: {strength!r}")
+    if values["supersedes_id"] is not None:
+        if values["supersedes_message_id"] is None:
+            raise ValueError("supersedes_id is set only together with supersedes_message_id (rule 2)")
+        if values["supersedes_id"] == values["id"]:
+            raise ValueError("a revision that keeps the ID omits supersedes_id (rule 2)")
     attrs: dict[str, str] = {}
 
     def put(key: str, value: str | None) -> None:
         if value is not None:
             attrs[key] = value
 
-    put(COMMITMENT_ID, commitment_id)
-    put(COMMITMENT_TYPE, commitment_type)
-    put(COMMITMENT_STRENGTH, strength)
-    put(COMMITMENT_DUE_TIME, due_time)
-    put(COMMITMENT_RECIPIENT_REFERENCE, recipient_reference)
+    for field_name, key in RECORD_FIELDS.items():
+        put(key, values[field_name])
     put(COMMITMENT_MESSAGE_ID, message_id)
-    put(COMMITMENT_SUPERSEDES_MESSAGE_ID, supersedes_message_id)
     put(AUTHORIZATION_DECISION_ID, decision_id)
     put(RESPONSE_ID, response_id)
     put(CONVERSATION_ID, conversation_id)
     put(AGENT_ID, agent_id)
     put(AGENT_NAME, agent_name)
     if content_on_events(p.capture_mode):
-        put(COMMITMENT_DESCRIPTION, description)
+        put(COMMITMENT_DESCRIPTION, record.get("description"))
 
     p.logger.emit(
         event_name=COMMITMENT_EVENT,
@@ -327,7 +355,7 @@ def emit_authorization_decision(
     """Record a minimal #844 `gen_ai.authorization.decision` event.
 
     Depends on #844; not part of the base commitment event. Used only by
-    scenario 3 to demonstrate the optional link of SPEC v2 section 5.3.
+    scenario 3 to demonstrate the optional link of SPEC v2.1 section 5.3.
 
     Only #844's required attributes plus `gen_ai.tool.call.id`. Names from
     `git show pr-844:model/gen-ai/events.yaml` / registry.yaml.

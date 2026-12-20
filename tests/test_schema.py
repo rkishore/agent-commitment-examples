@@ -20,11 +20,11 @@ def test_schema_is_valid():
 def test_schema_keys_match_emitter_names():
     commitment = {t.COMMITMENT_ID, t.COMMITMENT_TYPE, t.COMMITMENT_STRENGTH, t.COMMITMENT_DUE_TIME,
                   t.COMMITMENT_RECIPIENT_REFERENCE, t.COMMITMENT_MESSAGE_ID,
-                  t.COMMITMENT_SUPERSEDES_MESSAGE_ID, t.COMMITMENT_DESCRIPTION}
+                  t.COMMITMENT_SUPERSEDES_MESSAGE_ID, t.COMMITMENT_SUPERSEDES_ID, t.COMMITMENT_DESCRIPTION}
     reused = {t.RESPONSE_ID, t.CONVERSATION_ID, t.AGENT_ID, t.AGENT_NAME}
     optional_844 = {t.AUTHORIZATION_DECISION_ID}  # depends on #844; not part of the base event
     assert set(SCHEMA["properties"]) == commitment | reused | optional_844
-    # The gen_ai.commitment.* namespace is closed to exactly the SPEC v2 names.
+    # The gen_ai.commitment.* namespace is closed to exactly the SPEC v2.1 names.
     assert set(SCHEMA["propertyNames"]["then"]["enum"]) == commitment
     assert set(SCHEMA["properties"][t.COMMITMENT_STRENGTH]["enum"]) == t.STRENGTH_VALUES == {"explicit", "conditional"}
     assert "#844" in SCHEMA["properties"][t.AUTHORIZATION_DECISION_ID]["description"]
@@ -64,14 +64,15 @@ def test_due_time_accepts_spec_forms(good):
 
 def test_off_spec_commitment_attribute_rejected():
     assert not V.is_valid({"gen_ai.commitment.due": "2026-12-18"})
-    # SPEC v2 rule 6: the condition of a conditional commitment is never recorded.
+    # SPEC v2.1 rule 6: the condition of a conditional commitment is never recorded.
     assert not V.is_valid({"gen_ai.commitment.condition": "if the item is returned"})
 
 
-def test_spec_v2_attributes_accepted():
+def test_spec_v2_1_attributes_accepted():
     assert V.is_valid({"gen_ai.commitment.type": "refund", "gen_ai.commitment.strength": "explicit"})
     assert V.is_valid({"gen_ai.commitment.strength": "conditional"})
     assert V.is_valid({"gen_ai.commitment.supersedes.message.id": "msg-tue"})
+    assert V.is_valid({"gen_ai.commitment.supersedes.message.id": "msg-wed", "gen_ai.commitment.supersedes.id": "C2"})
 
 
 def test_strength_outside_enum_rejected():
@@ -102,6 +103,7 @@ OPAQUE = {
     t.COMMITMENT_ID: re.compile(r"^C\d+$"),
     t.COMMITMENT_MESSAGE_ID: re.compile(r"^msg-(\d+|mon|tue|wed)$"),
     t.COMMITMENT_SUPERSEDES_MESSAGE_ID: re.compile(r"^msg-(\d+|mon|tue|wed)$"),
+    t.COMMITMENT_SUPERSEDES_ID: re.compile(r"^C\d+$"),
     t.COMMITMENT_RECIPIENT_REFERENCE: re.compile(r"^cust-\d+$"),
     t.RESPONSE_ID: re.compile(r"^resp-(\d+|mon|tue|wed)$"),
 }

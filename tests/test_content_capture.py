@@ -27,6 +27,7 @@ ALLOWED_EVENT_KEYS = {
     "gen_ai.commitment": {"gen_ai.commitment.id", "gen_ai.commitment.type", "gen_ai.commitment.strength",
                           "gen_ai.commitment.due_time", "gen_ai.commitment.recipient.reference",
                           "gen_ai.commitment.message.id", "gen_ai.commitment.supersedes.message.id",
+                          "gen_ai.commitment.supersedes.id",
                           # depends on #844, scenario 3 only; not part of the base event
                           "gen_ai.authorization.decision.id", "gen_ai.response.id",
                           "gen_ai.conversation.id", "gen_ai.agent.id", "gen_ai.agent.name"},
