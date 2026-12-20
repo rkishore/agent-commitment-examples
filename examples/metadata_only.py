@@ -4,7 +4,7 @@ Content capture is off (OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT unset or
 NO_CONTENT). The application supplies a description, but the emitter drops it,
 so the output holds IDs, the due date and references only: no free text.
 The description and other commitment fields come from the application's
-commitment record (COMMITMENTS; SPEC v2.1 rule 11).
+commitment record (COMMITMENTS; SPEC v2.2 rule 11).
 Run with OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=EVENT_ONLY to see the
 description appear. Prototype example only.
 """
@@ -18,7 +18,7 @@ from commitment_examples.telemetry import emit_commitment, invoke_agent, pipelin
 CONVERSATION = "conv-4"
 RECIPIENT = "cust-321"
 AGENT = "support-agent"
-SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.1 rule 3)
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.2 rule 3)
 SERVICE_NAME = "support-agent"
 
 COMMITMENTS = {

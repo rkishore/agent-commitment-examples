@@ -2,7 +2,8 @@
 
 The producer assigns no identifiers. Two different turns each state a
 commitment. The output must not merge them: with no
-`gen_ai.commitment.id`, their relationship is "unknown" (SPEC v2.1 rule 4).
+`gen_ai.commitment.id`, their relationship is unknown: 0 known commitments
+plus 2 events of unknown relationship (SPEC v2.2 rule 4).
 The due times and descriptions are read from the application's commitment
 records (COMMITMENTS), which hold no ID. Prototype example only.
 """
@@ -16,7 +17,7 @@ from commitment_examples.telemetry import emit_commitment, invoke_agent, pipelin
 CONVERSATION = "conv-2"
 RECIPIENT = "cust-456"
 AGENT = "support-agent"
-SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.1 rule 3)
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.2 rule 3)
 SERVICE_NAME = "support-agent"
 
 # The application's commitment records. The producer assigns no IDs, and these

@@ -5,7 +5,7 @@ Both matchers run on the same exported events from one scenario 1 run.
 - by_content joins each event's `gen_ai.commitment.message.id` to the
   application's message store and order records (which stay out of
   telemetry) and keys on (promise wording, amount, due_time). This is the
-  matching SPEC v2.1 rule 4 rules out.
+  matching SPEC v2.2 rule 4 rules out.
 - by_id keys on `gen_ai.commitment.id`.
 
 The agent's sentence is identical on all three days and both orders are $150
@@ -50,4 +50,4 @@ def test_without_ids_reader_reports_unknown_not_content_match(s1):
     out = s1.run(with_ids=False)
     assert by_content(commitment_events(out), s1) == 1  # what a heuristic would wrongly claim
     s = summarise(out["records"])
-    assert s["commitments"] is None and s["relationship_without_id"] == "unknown"
+    assert s["known_commitments"] == 0 and s["events_of_unknown_relationship"] == 3

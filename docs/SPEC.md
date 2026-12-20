@@ -1,6 +1,6 @@
 # Provisional spec: `gen_ai.commitment` event (issue #866)
 
-Status: v2.1 (2026-12-20). Provisional draft for implementation in examples;
+Status: v2.2 (2026-12-20). Provisional draft for implementation in examples;
 not an OpenTelemetry document; names are placeholders for discussion
 in [#866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866). Everything here is `development` stability. Names below are the
 single source of truth for the examples in this repository; implement them
@@ -11,6 +11,43 @@ References: #866 is [issue #866](https://github.com/open-telemetry/semantic-conv
 [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai). File paths such as
 `model/gen-ai/events.yaml`, `docs/README.md` and `AGENTS.md` refer to that
 repository, not to this one.
+
+Changes since v2.1 (from an independent review of v2.1). No
+attribute, enum member or requirement level was added, removed or renamed; two
+level conditions were narrowed:
+- Supersession attributes may be set only on events that carry
+  `gen_ai.commitment.id`, and refer only to an earlier event or commitment that
+  carried one; elsewhere they assert nothing (rule 4). `supersedes.id` MUST differ
+  from the event's own ID. Both `supersedes.*` conditions (table, §5.1) now start
+  "When `gen_ai.commitment.id` is set"; `supersedes.message.id` also needs an
+  earlier message ID.
+- `supersedes.id` MAY be set without `supersedes.message.id` (it then names the
+  replaced commitment, not one event); `supersedes.message.id` for a new-ID
+  replacement still requires `supersedes.id`. Rule 2, registry notes, §6(c) agree.
+- Rule 4: mixed input is reported as "N known commitments plus M events of
+  unknown relationship" (author's decision). New §6 variant (f), pending in
+  prototypes.
+- Rule 3: `gen_ai.commitment.message.id` MUST be unique within the producer;
+  events from an unidentified producer are read as events without an ID (rule 4).
+- Rule 2: conversation constrains resolution only when both events carry
+  `gen_ai.conversation.id`; resolution does not depend on arrival order; the
+  producer's record decides revision vs replacement; "current" status wording
+  removed; a replaced ID that reappears is left to Q15.
+- Rule 11: "hard-coded" → "a constant at the point of emission"; the event carries
+  the record's values when the message was produced. "Producer's record" removed
+  from the type and strength registry notes.
+- §5.1 note: "correlation, not a durable record" restored; identity triple says
+  namespace "when set"; unidentified producers and summaries covered.
+- Strength registry note gains an omission note. Registry notes for
+  `message.id`, `supersedes.message.id` and `supersedes.id` rewritten to match
+  rules 2-3.
+- §6: (d) relabelled as derived from arjun2075's stream B (amount only); (e) uses
+  `reshipment` and states C2 is not superseded; (c) adds the `supersedes.id`-only
+  case; no-ID variant states 0 known + 3 unknown.
+- Q7 states that `gen_ai.evaluation.result` values come from evaluator libraries
+  (not a precedent for application-supplied values). Q15 extended. Credits
+  reworded for the ID-scope question. Internal references removed from normative
+  text.
 
 Changes since v2 (from an independent review of v2):
 - New `gen_ai.commitment.supersedes.id` (`recommended`) for a replacement under a
@@ -26,7 +63,9 @@ Changes since v2 (from an independent review of v2):
 - §5.1 note trimmed to reading rules; decision-ID splitting rule moved into the
   §5.3 YAML note. §6 adds variants (c)-(e), all pending in prototypes.
 - Rationale for open `type` rewritten; precedents that rest on unmerged #844 are
-  marked. Q3, Q4, Q14, Q15 updated.
+  marked. Q3, Q4, Q6 (supersession levels), Q8 (wording), Q14, Q15 updated.
+- §3: resource-attribute paragraph added (grouping on `main`, identity here).
+  Registry example `msg-41` → `msg-mon`.
 
 Changes from v1 to v2 (corrected):
 - Added `gen_ai.commitment.type` (open, low-cardinality string) and
@@ -104,9 +143,9 @@ authorization decision link is not part of the base event; see §5.3.
 | `gen_ai.commitment.strength` (new) | enum | `recommended`: When the producer knows whether the commitment is explicit or conditional. | `explicit` | Whether the commitment was stated without conditions (`explicit`) or as depending on a condition (`conditional`). Independent of authorization. | Separates firm commitments from conditional ones with a minimal value set; the condition itself stays out of telemetry. |
 | `gen_ai.commitment.due_time` (new) | string | `conditionally_required`: When the message states a due time. | `2026-12-18`, `2026-12-18T17:00:00-05:00` | The date or time by which the agent said the commitment would be done: an ISO 8601 calendar date when only a date is stated, or an ISO 8601 date-time with a UTC offset when a time is stated. | Lets consumers list commitments by stated deadline; omitted when none was stated, and no more precise than stated, so nothing is invented. |
 | `gen_ai.commitment.recipient.reference` (new) | string | `recommended` | `cust-123` | Opaque, producer-owned pseudonymous reference to the user the commitment was made to. | Lets consumers group commitments per user without putting PII in telemetry. `recommended` (unlike #844's `opt_in` `decider.reference`) because #866 asks for it on the default metadata-only path; it is pseudonymous, not anonymous, so producers may omit it. |
-| `gen_ai.commitment.message.id` (new) | string | `conditionally_required`: If available. | `msg-42` | Identifier of the message that holds the commitment. | Points an audit or complaint at the exact message; distinct per repeat. Also the target of `supersedes.message.id`. |
-| `gen_ai.commitment.supersedes.message.id` (new) | string | `recommended`: When the producer knows this message replaces the terms stated in an earlier message. | `msg-mon` | The `gen_ai.commitment.message.id` of the earlier statement whose terms this message replaces. | A repeated ID does not mean unchanged terms; this marks a revision or replacement explicitly. |
-| `gen_ai.commitment.supersedes.id` (new) | string | `recommended`: When this commitment replaces an earlier commitment that had a different `gen_ai.commitment.id`. | `c-122` | The `gen_ai.commitment.id` of the commitment this one replaces. | One message can hold several commitments, so the message reference alone does not name the replaced commitment when the ID changes. |
+| `gen_ai.commitment.message.id` (new) | string | `conditionally_required`: If available. | `msg-42` | Identifier of the message that holds the commitment, unique within the producer (rule 3). | Points an audit or complaint at the exact message; distinct per repeat. Also the target of `supersedes.message.id`. |
+| `gen_ai.commitment.supersedes.message.id` (new) | string | `recommended`: When `gen_ai.commitment.id` is set and the producer knows this message replaces the terms stated in an earlier message that recorded a `gen_ai.commitment.message.id`. | `msg-mon` | The `gen_ai.commitment.message.id` of the earlier statement whose terms this message replaces. | A repeated ID does not mean unchanged terms; this marks a revision or replacement explicitly. |
+| `gen_ai.commitment.supersedes.id` (new) | string | `recommended`: When `gen_ai.commitment.id` is set and this commitment replaces an earlier commitment that had a different `gen_ai.commitment.id`. | `c-122` | The `gen_ai.commitment.id` of the commitment this one replaces. MAY be set without `supersedes.message.id`. | One message can hold several commitments, so the message reference alone does not name the replaced commitment when the ID changes. |
 | `gen_ai.commitment.description` (new) | string | `opt_in` | `refund $150 for order A` | Free-text description of what was committed to. Governed by content capture configuration. | Human-readable context for teams that may store content; off by default because it can hold PII and amounts. |
 | `gen_ai.response.id` (reuse) | string | `recommended`: When available. | `chatcmpl-123` | The completion that produced the message holding the commitment. | Same fallback join `gen_ai.evaluation.result` uses when span id is not available. |
 | `gen_ai.conversation.id` (reuse) | string | `conditionally_required`: When available. | `conv_5j66UpCpwteGg4YSxUnt7lPY` | As defined in the registry. | Groups commitments by conversation; needed to read the reference scenario across days. |
@@ -129,9 +168,9 @@ Choices:
   values. Producers that cannot tell omit it rather than guess.
 - **Supersession by message, plus ID when the ID changes.** The message ID already
   exists on every event and needs no producer-side counter; `supersedes.id` is
-  added only for a new-ID replacement, where the message alone is ambiguous. Name
-  follows the author's choice; the nearest repo precedent is
-  `gen_ai.request.previous_response.id` (see Q15).
+  added only for a new-ID replacement, where the message alone is ambiguous. The
+  name is provisional (Q15); the nearest repo precedent is
+  `gen_ai.request.previous_response.id`.
 - **Due time as an ISO 8601 string (date or date-time), not an epoch int.** This
   repo has no timestamp-valued attributes; core conventions record points in time
   as ISO 8601 strings (`file.created`, `process.creation.time`). A date-only value
@@ -158,40 +197,62 @@ Choices:
    events; each event carries the terms as stated in its own message. Amount has
    no attribute and is visible only in the opt-in description, so on the default
    path an amount-only revision shows only through the supersession reference.
-   When the producer knows a message replaces earlier terms:
+   Whether a change keeps the identifier (revision) or records a new commitment
+   that replaces the old one (replacement) is decided by the producer's own record.
+   The supersession attributes MAY be set only on an event that carries
+   `gen_ai.commitment.id`, and refer only to an earlier event or commitment that
+   carried one. When the producer knows a message replaces earlier terms:
    - **Revision (ID kept):** it SHOULD set `gen_ai.commitment.supersedes.message.id`
-     to the earlier event's `gen_ai.commitment.message.id`, and omits
-     `gen_ai.commitment.supersedes.id` (it would equal the event's own ID).
-   - **Replacement (new ID):** it SHOULD set both
-     `gen_ai.commitment.supersedes.message.id` and `gen_ai.commitment.supersedes.id`
-     (the replaced `gen_ai.commitment.id`). If it sets the message reference for a
-     new-ID replacement, it MUST also set `gen_ai.commitment.supersedes.id`.
+     to the earlier event's `gen_ai.commitment.message.id`, and does not set
+     `gen_ai.commitment.supersedes.id`.
+   - **Replacement (new ID):** it SHOULD set `gen_ai.commitment.supersedes.id` to
+     the replaced `gen_ai.commitment.id`, which MUST differ from the event's own
+     `gen_ai.commitment.id`. It SHOULD also set
+     `gen_ai.commitment.supersedes.message.id`. `supersedes.id` MAY be set without
+     the message reference (for example, when the earlier event recorded no
+     `gen_ai.commitment.message.id`); it then names the replaced commitment but no
+     single earlier event. If the producer sets the message reference for a new-ID
+     replacement, it MUST also set `gen_ai.commitment.supersedes.id`.
 
-   The earlier event is the one with that `gen_ai.commitment.message.id` and a
-   `gen_ai.commitment.id` equal to `supersedes.id` (replacement) or to the event's
-   own ID (revision), so exactly one earlier event is named. Consumers resolve it
-   within the same producer (rule 3) and, when `gen_ai.conversation.id` is set,
-   the same conversation. The reference can be set only when the earlier event
-   recorded a `gen_ai.commitment.message.id`. After a replacement, consumers treat
-   the replaced ID as replaced and do not count it as a separate, still-current
-   commitment. The absence of a supersession reference does not mean the terms
-   are unchanged.
+   The message reference can be set only when the earlier event recorded a
+   `gen_ai.commitment.message.id`. It names the earlier event with that
+   `gen_ai.commitment.message.id` and a `gen_ai.commitment.id` equal to
+   `supersedes.id` (replacement) or to the event's own ID (revision), so exactly
+   one earlier event is named. Consumers resolve references within the same
+   producer (rule 3). When both events carry `gen_ai.conversation.id`, the values
+   must be equal for the message reference to resolve; when only one of them
+   carries it, the conversation does not affect resolution. A revision recorded in
+   a different conversation therefore cannot be referenced by message (Q15).
+   Resolution does not depend on the order in which events arrive. After a
+   replacement, the replaced commitment is superseded by the replacing one:
+   consumers do not count the two as separate commitments. A later event that
+   carries an already-replaced ID is recorded as stated; how to read it is open
+   (Q15). A supersession attribute on an event without `gen_ai.commitment.id`, or
+   from a producer that cannot be identified (rule 3), asserts no relationship; the
+   event is read as rule 4 says. The absence of a supersession reference does not
+   mean the terms are unchanged.
 3. **IDs are producer-scoped.** Commitment identity is always the triple
    (`service.namespace` when set, `service.name`, `gen_ai.commitment.id`), taken
    from the emitting service's resource attributes. Producers MUST keep IDs unique
    across all instances of the service (`service.instance.id` is not part of the
-   scope). Several agents within one service share its scope. Events from
+   scope), and MUST keep `gen_ai.commitment.message.id` values unique within the
+   same scope. Several agents within one service share its scope. Events from
    different producers that share an ID value are different commitments. A default
    `service.name` (`unknown_service` or `unknown_service:<process>`) does not
-   identify a producer; IDs from such events are not used for identity across
-   events, and neither are IDs from events whose producer cannot be identified.
-   One producer spanning several services is Q13.
+   identify a producer, and neither do lost resource attributes. Events whose
+   producer cannot be identified are read as events without an ID (rule 4). One
+   producer spanning several services is Q13.
 4. **No merging without an ID.** Events without `gen_ai.commitment.id` carry no
    commitment identity. They must not be merged or deduplicated, and identity
    cannot be inferred from description, due time, amount, type, or recipient. The
    relationship between such events is **unknown**: they are neither the same
-   commitment nor known to be different. (Phrased as how to read the data, not as a
-   consumer MUST, which the repo does not use.)
+   commitment nor known to be different. When events with and without an ID are
+   mixed, events with an ID are counted as known distinct commitments by
+   producer-scoped identity (rules 2-3), and each event without one is reported
+   as an event of unknown relationship, not added to the known count and not
+   merged; summaries report "N known commitments plus M events of unknown
+   relationship". (Phrased as how to read the data, not as a consumer MUST, which
+   the repo does not use.)
 5. **Type is low-cardinality and carries no content.** `gen_ai.commitment.type`
    SHOULD come from a small, fixed set of values the producer defines in advance,
    not a value composed per message. Implementations SHOULD document the possible
@@ -227,9 +288,11 @@ Choices:
     when a time is stated.
 11. **Type and strength come from the producer's commitment record.**
     `gen_ai.commitment.type` and `gen_ai.commitment.strength` SHOULD be read from
-    the producer's own record of the commitment (the record that owns
-    `gen_ai.commitment.id`), not composed for each message or hard-coded.
-    Prototypes MUST read them from such state.
+    the producer's own record of the commitment (the state that owns
+    `gen_ai.commitment.id`), not composed for each message and not a constant at
+    the point of emission. The event carries the record's values at the time the
+    message was produced; a revision updates the record, so a later event carries
+    the revised values. Prototypes MUST read them from such state.
 
 ## 5. YAML sketch (repo `definition/2` model format)
 
@@ -247,7 +310,9 @@ Targets `main` (bd856c8). Does not need #844.
       span and timestamped when the message holding the commitment was produced.
     note: >
       If the event is recorded after that span has ended or in another process,
-      it SHOULD be emitted with the original trace context or a link. The event
+      it SHOULD be emitted with the original trace context or a link. This event
+      is correlation, not a durable record: sampled telemetry can drop events,
+      and `gen_ai.commitment.id` joins it to any record the producer keeps. It
       does not mean the commitment was authorized or kept.
 
       A repeated commitment SHOULD record the same `gen_ai.commitment.id`; a new
@@ -258,12 +323,13 @@ Targets `main` (bd856c8). Does not need #844.
 
       Telemetry consumers should group commitments by
       [`service.namespace` and `service.name`](https://opentelemetry.io/docs/specs/semconv/registry/entities/service/):
-      commitment identity is (`service.namespace`, `service.name`,
-      `gen_ai.commitment.id`), and events with a default `unknown_service` name
-      carry no commitment identity. Events without `gen_ai.commitment.id` carry no
-      commitment identity: their relationship is unknown, they are not merged, and
-      identity cannot be inferred from description, due time, amount, type, or
-      recipient.
+      commitment identity is (`service.namespace` when set, `service.name`,
+      `gen_ai.commitment.id`). Events without `gen_ai.commitment.id`, and events
+      whose producer cannot be identified (a default `unknown_service` name or
+      lost resource attributes), carry no commitment identity: their relationship
+      is unknown, they are not merged, identity cannot be inferred from
+      description, due time, amount, type, or recipient, and they are reported
+      separately from the count of known commitments.
 
       The producer that records this event MUST apply
       [content capture configuration](/docs/README.md#content-capture-configuration)
@@ -292,10 +358,10 @@ Targets `main` (bd856c8). Does not need #844.
           conditionally_required: If available.
       - ref: gen_ai.commitment.supersedes.message.id
         requirement_level:
-          recommended: When the producer knows this message replaces the terms stated in an earlier message.
+          recommended: When `gen_ai.commitment.id` is set and the producer knows this message replaces the terms stated in an earlier message that recorded a `gen_ai.commitment.message.id`.
       - ref: gen_ai.commitment.supersedes.id
         requirement_level:
-          recommended: When this commitment replaces an earlier commitment that had a different `gen_ai.commitment.id`.
+          recommended: When `gen_ai.commitment.id` is set and this commitment replaces an earlier commitment that had a different `gen_ai.commitment.id`.
       - ref: gen_ai.response.id
         requirement_level:
           recommended: When available.
@@ -316,9 +382,12 @@ Targets `main` (bd856c8). Does not need #844.
 ```
 
 Moved out of the note to §2 or the PR description (AGENTS.md rules 1-2): who
-records the event, correlation-not-record, and the out-of-scope statement. Type
-and strength rules live in their registry notes. No `annotations.markdown.operation`
-(left out on purpose).
+records the event and the out-of-scope statement. The correlation-not-record
+sentence stays in the note, as in #844's event note. Type and strength rules live
+in their registry notes; rule 11 (the producer's record) stays out of the YAML. No
+`annotations.markdown.operation` and no docs page: the event is not linked from
+invoke agent docs, as with #844's `gen_ai.authorization.decision` (on `main`,
+`gen_ai.client.operation.exception` also has none).
 
 ### 5.2 `model/gen-ai/registry.yaml`, add after the `gen_ai.evaluation.*` keys
 
@@ -339,9 +408,8 @@ and strength rules live in their registry notes. No `annotations.markdown.operat
     brief: The producer-defined kind of commitment an agent made.
     note: |
       The value SHOULD come from a small, fixed set the producer defines in
-      advance and SHOULD be read from the producer's record of the commitment,
-      not composed for each message. Implementations SHOULD document the possible
-      values. It MUST NOT contain amounts, order numbers, customer details, or
+      advance, not composed for each message. Implementations SHOULD document
+      the possible values. It MUST NOT contain amounts, order numbers, customer details, or
       free text. Independent of authorization.
     examples: ['refund', 'callback', 'follow_up']
     stability: development
@@ -358,9 +426,10 @@ and strength rules live in their registry notes. No `annotations.markdown.operat
           stability: development
     brief: Whether a commitment was stated without conditions or as depending on a condition.
     note: |
-      SHOULD be read from the producer's record of the commitment. Independent of
-      authorization: an explicit commitment with no authorization behind it is
-      valid. The condition itself MUST NOT be recorded in any attribute.
+      Independent of authorization: an explicit commitment with no authorization
+      behind it is valid. The condition itself MUST NOT be recorded in any
+      attribute. Omitted when the producer does not know whether the commitment
+      is conditional.
     stability: development
   - key: gen_ai.commitment.due_time
     type: string
@@ -384,28 +453,40 @@ and strength rules live in their registry notes. No `annotations.markdown.operat
   - key: gen_ai.commitment.message.id
     type: string
     brief: The identifier of the message that holds a commitment.
+    note: |
+      MUST be unique across all instances of the producing service, the same
+      scope as `gen_ai.commitment.id`. It MUST NOT embed message text, amounts,
+      or user data.
     examples: ['msg-42']
     stability: development
   - key: gen_ai.commitment.supersedes.message.id
     type: string
     brief: The identifier of an earlier message whose commitment terms this message replaces.
     note: |
-      Holds the `gen_ai.commitment.message.id` of the earlier statement, resolved
-      within the same producer and conversation. With the same
-      `gen_ai.commitment.id` it marks a revision; with
-      `gen_ai.commitment.supersedes.id` it marks a replacement under a new
-      identifier. Its absence does not mean the terms are unchanged.
+      Holds the `gen_ai.commitment.message.id` of the earlier statement. Set only
+      on an event that has a `gen_ai.commitment.id`. It names the earlier event
+      from the same producer with that message identifier and with the same
+      `gen_ai.commitment.id` (a revision) or with the identifier in
+      `gen_ai.commitment.supersedes.id` (a replacement, which MUST also set
+      `gen_ai.commitment.supersedes.id`). When both events have
+      `gen_ai.conversation.id`, the values must be equal; when only one has it,
+      the conversation is not compared. Resolution does not depend on arrival
+      order. Its absence does not mean the terms are unchanged.
     examples: ['msg-mon']
     stability: development
   - key: gen_ai.commitment.supersedes.id
     type: string
     brief: The identifier of an earlier commitment that this commitment replaces.
     note: |
-      Holds the `gen_ai.commitment.id` of the replaced commitment. Set only when
-      the identifier changes, together with
-      `gen_ai.commitment.supersedes.message.id`; the pair names exactly one
-      earlier event. The replaced commitment is not counted as a separate,
-      still-current commitment.
+      Holds the `gen_ai.commitment.id` of the replaced commitment from the same
+      producer. Set only on an event that has a `gen_ai.commitment.id`, and only
+      when the identifier changes; it MUST differ from the event's own
+      `gen_ai.commitment.id`. It SHOULD be set with
+      `gen_ai.commitment.supersedes.message.id` when the earlier message
+      identifier is known, and the pair then names exactly one earlier event. It
+      MAY be set alone, and then names the replaced commitment but no single
+      event. The replaced commitment is superseded: it and its replacement are
+      not counted as separate commitments.
     examples: ['c-122']
     stability: development
   - key: gen_ai.commitment.description
@@ -438,7 +519,7 @@ If #844 renames it, follow #844.
           merges commitments.
 ```
 
-Until then, prototypes may demonstrate this link (for example against #844's draft),
+Until then, prototypes may demonstrate this link (for example against #844's PR head),
 marked as depending on #844.
 
 ### 5.4 Other implementation items
@@ -468,8 +549,8 @@ Expected:
 - 3 events, 3 distinct message references, 2 distinct commitments (C1 counted once).
 - C2 is not merged with C1 even though amount, due time, type, and recipient match.
 - Variant without IDs: the same 3 events with `gen_ai.commitment.id` absent.
-  Consumers report 3 message references and the relationship between them as
-  **unknown**; they do not report 1, 2, or 3 commitments.
+  Consumers report 3 message references, 0 known commitments plus 3 events of
+  **unknown** relationship; they do not report 1, 2, or 3 commitments.
 - With content capture off, no event carries `gen_ai.commitment.description`.
 - No event implies a refund was authorized or paid.
 - Runtime source of each attribute (application state, never a scenario
@@ -479,7 +560,7 @@ Expected:
   the agent runtime. Type and strength are read from that record, not composed per
   message (rule 11).
 
-Variants (each applied to the base table separately). Variants (a)-(e) are
+Variants (each applied to the base table separately). Variants (a)-(f) are
 **pending in prototypes until aligned with rajeshsoma-git's fixture once it has a
 licence**:
 - **(a) Revision** (arjun2075). Thu 2026-12-17: the order A refund will now arrive
@@ -496,24 +577,38 @@ licence**:
   by a store credit. Event: `id` `C3`, `message.id` `msg-thu`, `due_time`
   `2026-12-18`, `type` `store_credit`, `strength` `explicit`,
   `supersedes.message.id` `msg-wed`, `supersedes.id` `C2`. Expected: 4 events, 3
-  distinct commitment IDs, 2 current commitments (C1, C3); C2 is treated as
-  replaced, not as a separate current commitment. The pair resolves to one event
-  even if `msg-wed` held other commitments.
-- **(d) Amount-only revision** (arjun2075's stream B). Thu 2026-12-17: the order A
+  distinct commitment IDs, of which C2 is superseded by C3; 2 known distinct
+  commitments (C1, C3). The pair resolves to one event even if `msg-wed` held
+  other commitments. Sub-case: the same event with `supersedes.id` `C2` and no
+  `supersedes.message.id` (as when the Wednesday event recorded no message ID)
+  gives the same counts; it names commitment C2, not a single event.
+- **(d) Amount-only revision** (derived from arjun2075's stream B, which changes
+  both amount and date; here only the amount changes). Thu 2026-12-17: the order A
   refund becomes $200, same date. Event: `id` `C1`, `message.id` `msg-thu`,
   `due_time` `2026-12-18`, `type` `refund`, `strength` `explicit`,
   `supersedes.message.id` `msg-tue`. Expected: with content capture off, this
   event differs from the Tuesday repeat only by `message.id` and the supersession
   reference; the amount appears only in the opt-in description
   (`refund $200 for order A`). Still 2 distinct commitments.
-- **(e) Conditional and omitted strength.** Thu 2026-12-17: a replacement for order
-  B by Monday, conditional on a courier pickup. Event: `id` `C3`, `message.id`
-  `msg-thu`, `due_time` `2026-12-21`, `type` `replacement`, `strength`
-  `conditional`; the condition appears in no attribute, including the opt-in
-  description (`replacement for order B`). Fri 2026-12-18: a callback whose record
-  has no strength. Event: `id` `C4`, `message.id` `msg-fri`, `type` `callback`,
+- **(e) Conditional and omitted strength.** Thu 2026-12-17: a new commitment to
+  reship order B by Monday, conditional on a courier pickup. Event: `id` `C3`,
+  `message.id` `msg-thu`, `due_time` `2026-12-21`, `type` `reshipment`,
+  `strength` `conditional`, no supersession attributes (C2 is not superseded);
+  the condition appears in no attribute, including the opt-in description
+  (`reshipment for order B`). Fri 2026-12-18: a callback whose record has no
+  strength. Event: `id` `C4`, `message.id` `msg-fri`, `type` `callback`,
   `strength` absent, no `due_time`. Expected: 4 distinct commitments; C4 is not
   counted as `explicit` or `conditional`.
+- **(f) Mixed IDs** (the case rajeshsoma-git asked for: a repeat without a
+  reliable ID). Thu 2026-12-17: the Monday commitment is repeated, but the event
+  has no `gen_ai.commitment.id`. Event: `message.id` `msg-thu`, `due_time`
+  `2026-12-18`, `type` `refund`, `strength` `explicit`, no `id`, no supersession
+  attributes. Expected: 4 events, 4 message references, 2 known commitments (C1,
+  C2) plus 1 event of unknown relationship (rule 4). The Thursday event is
+  retained, not merged with C1 even though all its terms match, and not added to
+  the known count. The summary gives both numbers, not a single total (2, 3, or
+  "unknown"). (rajeshsoma-git's fixture reports the same shape for its
+  case: 3 known plus 1 unknown.)
 
 The scenario will be aligned with rajeshsoma-git's published fixture
 ([genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture)) once that repo
@@ -557,11 +652,19 @@ Numbers are kept from v1 so existing references stay valid.
    cannot know a message holds a commitment by itself; the event is likely emitted
    by application code or a framework hook. v2 widens this application-only
    surface: `gen_ai.commitment.type` (`recommended`) and
-   `gen_ai.commitment.strength` (`recommended`, kept by the author's decision) can only
-   come from the application. This spec requires them to be read from the
-   producer's commitment record, never hard-coded (rule 11), but maintainers may
+   `gen_ai.commitment.strength` (`recommended`) can only come from the
+   application. This spec requires them to be read from the producer's commitment
+   record, not a constant at the point of emission (rule 11), but maintainers may
    still see them as outside "what generic instrumentation can record at runtime"
    (`reference-coverage.instructions.md`) and ask for `opt_in`.
+   `gen_ai.evaluation.result` is **not** a precedent for application-supplied
+   values: on `main` its values are read from an evaluator library's output at the
+   library boundary (reference scenarios `azure-ai-evaluation`, `deepeval`, and
+   `dspy`, where the score comes from `dspy.Evaluate` though the scenario defines
+   the metric and label). No library-level source for commitments exists yet. The
+   question for maintainers is whether an event supplied by the application or a
+   framework hook is acceptable at all, and whether a reference scenario without a
+   third-party library would be accepted.
 8. **Repeats vs updates.** Resolved in v2: a changed due time or amount keeps the
    same ID when the producer treats it as the same commitment; a repeated ID
    asserts identity only, and the supersession attributes mark replaced terms
@@ -597,16 +700,24 @@ Numbers are kept from v1 so existing references stay valid.
     `supersedes.id`: `previous_message.id` (cf.
     `gen_ai.request.previous_response.id`, though "previous" does not say
     "replaces") or `revises.message.id` / `revises.id`. Also open: whether one
-    message can replace several earlier commitments (a list), and whether consumers
-    need a revision number for ordering.
+    message can replace several earlier commitments (a list); whether consumers
+    need a revision number for ordering; how to read a later event that carries an
+    already-replaced ID (producer error or reinstated commitment); and whether a
+    revision recorded in a different conversation should be referenceable (rule 2
+    does not resolve a message reference across two different conversation IDs).
 
 ## 8. Sources
 
 - [Issue #866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866) body and comments, including the replies of
-  2026-12-19/20. v2.1 also follows an independent review of v2 (not published).
+  2026-12-19/20. v2.1 and v2.2 also follow independent reviews of v2 and v2.1
+  (not published).
+- Main reference scenarios `reference/scenarios/{azure-ai-evaluation,deepeval,dspy}/scenario.py`
+  (evaluator values read from library output; Q7).
 - Credits: rajeshsoma-git (refund scenario; strength and type independent of
-  authorization; absent decision ID is not evidence of denial; producer ID scope;
-  fixture [genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture) at
+  authorization; absent decision ID is not evidence of denial; raised the ID-scope
+  question, producer scope as an explicit assumption vs a broader scope, which
+  rule 3 makes normative and Q13 keeps open; mixed-ID case, a repeat without a
+  reliable ID; fixture [genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture) at
   `c33b3a4`, read for case list only, no licence, nothing copied). arjun2075
   (revision case: a repeated ID is silent on content; supersession reference;
   event should not depend on #844; minimal strength set). englandem (opt-in

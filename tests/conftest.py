@@ -45,7 +45,7 @@ def commitment_events(out):
 
 def turns_of(mod):
     """Each turn of a scenario joined with the application commitment record it
-    refers to (what the emitter reads, SPEC v2.1 rule 11), so tests can compare
+    refers to (what the emitter reads, SPEC v2.2 rule 11), so tests can compare
     exported values with the record."""
     return [{**mod.COMMITMENTS[t["commitment"]], **t} for t in mod.TURNS]
 
@@ -76,7 +76,7 @@ def fragments(*texts):
     return out
 
 
-# gen_ai.commitment.type is a producer-defined kind from a small set (SPEC v2.1
+# gen_ai.commitment.type is a producer-defined kind from a small set (SPEC v2.2
 # rule 5), not content. Its value ("refund") naturally shares a word with the
 # message and description, so it is left out of the leak surface here and
 # checked against this set instead (test_type_is_a_known_low_cardinality_kind).

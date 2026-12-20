@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/rkishore/agent-commitment-examples/schema/gen_ai.commitment.schema.json",
-  "title": "gen_ai.commitment event attributes (provisional, SPEC v2.1)",
-  "description": "Attributes object of the provisional gen_ai.commitment log event for issue #866, following provisional SPEC v2.1 (docs/SPEC.md). Not a normative OpenTelemetry definition and not the full log record. No attribute is required (SPEC: 'No attribute is required'); x-requirement-level records each attribute's SPEC requirement level, which JSON Schema cannot express. Other attributes are allowed, as on any OpenTelemetry event, but within the gen_ai.commitment.* namespace only the nine SPEC v2.1 names are accepted, so a misspelt or off-spec commitment attribute fails validation. gen_ai.authorization.decision.id depends on #844 and is not part of the base event (SPEC v2.1 section 5.3); it is listed here only so scenario 3's optional link is documented, and it would be accepted anyway as an attribute from another namespace. Its absence does not mean a commitment was unauthorized or denied. The producer that scopes gen_ai.commitment.id (service.namespace, service.name) is a resource attribute, not an event attribute, so it is not in this schema. due_time's pattern checks shape and ranges only; the tests also parse it (date.fromisoformat / datetime.fromisoformat) to reject impossible dates such as 2026-02-30.",
+  "title": "gen_ai.commitment event attributes (provisional, SPEC v2.2)",
+  "description": "Attributes object of the provisional gen_ai.commitment log event for issue #866, following provisional SPEC v2.2 (docs/SPEC.md). Not a normative OpenTelemetry definition and not the full log record. No attribute is required (SPEC: 'No attribute is required'); the only conditions enforced are that the supersession attributes appear only with gen_ai.commitment.id (dependentRequired, SPEC v2.2 rule 2); x-requirement-level records each attribute's SPEC requirement level, which JSON Schema cannot express. Other attributes are allowed, as on any OpenTelemetry event, but within the gen_ai.commitment.* namespace only the nine SPEC v2.2 names are accepted, so a misspelt or off-spec commitment attribute fails validation. gen_ai.authorization.decision.id depends on #844 and is not part of the base event (SPEC v2.2 section 5.3); it is listed here only so scenario 3's optional link is documented, and it would be accepted anyway as an attribute from another namespace. Its absence does not mean a commitment was unauthorized or denied. The producer that scopes gen_ai.commitment.id (service.namespace, service.name) is a resource attribute, not an event attribute, so it is not in this schema. due_time's pattern checks shape and ranges only; the tests also parse it (date.fromisoformat / datetime.fromisoformat) to reject impossible dates such as 2026-02-30.",
   "type": "object",
   "additionalProperties": true,
   "propertyNames": {
@@ -23,12 +23,20 @@
       ]
     }
   },
+  "dependentRequired": {
+    "gen_ai.commitment.supersedes.id": [
+      "gen_ai.commitment.id"
+    ],
+    "gen_ai.commitment.supersedes.message.id": [
+      "gen_ai.commitment.id"
+    ]
+  },
   "properties": {
     "gen_ai.commitment.id": {
       "type": "string",
       "minLength": 1,
       "x-requirement-level": "conditionally_required: When the producer has assigned an identifier to the commitment.",
-      "description": "Opaque identifier of the commitment, unique within the producer that assigned it; identity is (service.namespace if set, service.name, id). A repeat or revision of the same commitment records the same value. A repeated value asserts identity only, not unchanged terms. MUST NOT embed message text, amounts, or user data."
+      "description": "Opaque identifier of the commitment, unique within the producer that assigned it; identity is (service.namespace when set, service.name, id). A repeat or revision of the same commitment records the same value. A repeated value asserts identity only, not unchanged terms. MUST NOT embed message text, amounts, or user data."
     },
     "gen_ai.commitment.type": {
       "type": "string",
@@ -61,19 +69,19 @@
       "type": "string",
       "minLength": 1,
       "x-requirement-level": "conditionally_required: If available.",
-      "description": "Identifier of the message that holds the commitment. Also the target of gen_ai.commitment.supersedes.message.id."
+      "description": "Identifier of the message that holds the commitment, unique within the producer (same scope as gen_ai.commitment.id). Also the target of gen_ai.commitment.supersedes.message.id. MUST NOT embed message text, amounts, or user data."
     },
     "gen_ai.commitment.supersedes.message.id": {
       "type": "string",
       "minLength": 1,
-      "x-requirement-level": "recommended: When the producer knows this message replaces the terms stated in an earlier message.",
-      "description": "The gen_ai.commitment.message.id of the earlier statement whose terms this message replaces, resolved within the same producer and conversation. With the same gen_ai.commitment.id it marks a revision; with gen_ai.commitment.supersedes.id it marks a replacement under a new identifier. Its absence does not mean the terms are unchanged. MUST NOT embed message text, amounts, or user data."
+      "x-requirement-level": "recommended: When `gen_ai.commitment.id` is set and the producer knows this message replaces the terms stated in an earlier message that recorded a `gen_ai.commitment.message.id`.",
+      "description": "The gen_ai.commitment.message.id of the earlier statement whose terms this message replaces. Set only on an event that has gen_ai.commitment.id (enforced below with dependentRequired). It names the earlier event from the same producer with that message identifier and with the same gen_ai.commitment.id (a revision) or with the identifier in gen_ai.commitment.supersedes.id (a replacement, which MUST also set gen_ai.commitment.supersedes.id; not expressible here). The conversation is compared only when both events have gen_ai.conversation.id. Its absence does not mean the terms are unchanged. MUST NOT embed message text, amounts, or user data."
     },
     "gen_ai.commitment.supersedes.id": {
       "type": "string",
       "minLength": 1,
-      "x-requirement-level": "recommended: When this commitment replaces an earlier commitment that had a different `gen_ai.commitment.id`.",
-      "description": "The gen_ai.commitment.id of the commitment this one replaces. Set only when the identifier changes, together with gen_ai.commitment.supersedes.message.id; the pair names exactly one earlier event. The replaced commitment is not counted as a separate, still-current commitment. MUST NOT embed message text, amounts, or user data."
+      "x-requirement-level": "recommended: When `gen_ai.commitment.id` is set and this commitment replaces an earlier commitment that had a different `gen_ai.commitment.id`.",
+      "description": "The gen_ai.commitment.id of the commitment this one replaces, from the same producer. Set only on an event that has gen_ai.commitment.id (enforced below with dependentRequired), and only when the identifier changes: it MUST differ from the event's own gen_ai.commitment.id (checked by the emitter; not expressible here). SHOULD be set with gen_ai.commitment.supersedes.message.id when the earlier message identifier is known, and the pair then names exactly one earlier event; MAY be set alone, and then names the replaced commitment. The replaced commitment and its replacement are not counted as separate commitments. MUST NOT embed message text, amounts, or user data."
     },
     "gen_ai.commitment.description": {
       "type": "string",
@@ -103,7 +111,7 @@
     "gen_ai.authorization.decision.id": {
       "type": "string",
       "minLength": 1,
-      "x-requirement-level": "Depends on #844; not part of the base event. SPEC v2.1 section 5.3 adds it once #844 merges as: recommended: When the commitment relies on an authorization decision and its identifier is available when the event is recorded.",
+      "x-requirement-level": "Depends on #844; not part of the base event. SPEC v2.2 section 5.3 adds it once #844 merges as: recommended: When the commitment relies on an authorization decision and its identifier is available when the event is recorded.",
       "description": "Depends on #844; not part of the base event (optional extra attribute, demonstrated only in scenario 3). The decision for the tool call the commitment relies on. Absence is not evidence that authorization was denied or absent."
     }
   }

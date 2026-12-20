@@ -13,8 +13,9 @@ def test_s1_repeated_vs_separate_counts(s1):
         "replaced_commitment_ids": 0,
         "events_without_id": 0,
         "events_without_producer": 0,
-        "commitments": 2,
-        "relationship_without_id": None,
+        "known_commitments": 2,
+        "events_of_unknown_relationship": 0,
+        "summary": "2 known commitments plus 0 events of unknown relationship",
     }
     ids = [e["attributes"]["gen_ai.commitment.id"] for e in commitment_events(out)]
     assert ids == ["C1", "C1", "C2"]
@@ -26,9 +27,9 @@ def test_s1_type_and_strength_as_in_spec_section_6(s1):
             a = e["attributes"]
             assert a["gen_ai.commitment.type"] == "refund"
             assert a["gen_ai.commitment.strength"] == "explicit"
-            # SPEC v2.1 rule 11: read from the application's commitment record.
+            # SPEC v2.2 rule 11: read from the application's commitment record.
             assert (a["gen_ai.commitment.type"], a["gen_ai.commitment.strength"]) == (t["type"], t["strength"])
-            # SPEC v2.1 rule 6: explicit with no decision link is a valid commitment.
+            # SPEC v2.2 rule 6: explicit with no decision link is a valid commitment.
             assert "gen_ai.authorization.decision.id" not in a
 
 
@@ -48,7 +49,7 @@ def test_every_scenario_names_its_producer_on_the_resource(s1, s2, s3, s4):
 
 
 def test_summary_never_claims_unchanged_terms(s1):
-    # SPEC v2.1 rule 2: a repeated ID asserts identity only.
+    # SPEC v2.2 rule 2: a repeated ID asserts identity only.
     s = summarise(s1.run()["records"])
     assert not any("unchanged" in k or "same_terms" in k for k in s)
 
@@ -64,19 +65,22 @@ def test_s1_variant_without_ids_is_unknown(s1):
     s = summarise(s1.run(with_ids=False)["records"])
     assert s["events"] == 3 and s["message_references"] == 3
     assert s["distinct_commitment_ids"] == 0
-    assert s["commitments"] is None  # not 1, 2, or 3
-    assert s["relationship_without_id"] == "unknown"
+    # SPEC v2.2 section 6: 0 known commitments plus 3 events of unknown
+    # relationship; not 1, 2 or 3 commitments.
+    assert s["known_commitments"] == 0 and s["events_of_unknown_relationship"] == 3
+    assert s["summary"] == "0 known commitments plus 3 events of unknown relationship"
 
 
 def test_s2_two_commitments_without_ids_not_merged(s2):
     out = s2.run()
     s = summarise(out["records"])
     assert s["events"] == 2 and s["message_references"] == 2
-    assert s["commitments"] is None and s["relationship_without_id"] == "unknown"
+    assert s["known_commitments"] == 0 and s["events_of_unknown_relationship"] == 2
     assert all("gen_ai.commitment.id" not in e["attributes"] for e in commitment_events(out))
 
 
-def test_mixed_identified_and_unidentified_total_is_unknown():
+def test_mixed_identified_and_unidentified_reported_separately():
+    # Existing synthetic check, updated to SPEC v2.2 rule 4 (was: total unknown).
     res = {"attributes": {"service.namespace": "shop", "service.name": "support-agent"}}
     recs = [
         {"event_name": "gen_ai.commitment", "resource": res,
@@ -86,11 +90,11 @@ def test_mixed_identified_and_unidentified_total_is_unknown():
     ]
     s = summarise(recs)
     assert s["events"] == 2 and s["distinct_commitment_ids"] == 1
-    assert s["commitments"] is None and s["relationship_without_id"] == "unknown"
+    assert s["known_commitments"] == 1 and s["events_of_unknown_relationship"] == 1
 
 
 def test_id_without_identifiable_producer_does_not_establish_identity():
-    # SPEC v2.1 rule 3: when the producer cannot be identified, the ID alone does
+    # SPEC v2.2 rule 3: when the producer cannot be identified, the ID alone does
     # not establish identity across events. Missing service.name and the SDK
     # default unknown_service both count as unidentifiable.
     recs = [
@@ -100,7 +104,7 @@ def test_id_without_identifiable_producer_does_not_establish_identity():
     ]
     s = summarise(recs)
     assert s["events_without_producer"] == 2 and s["distinct_commitment_ids"] == 0
-    assert s["commitments"] is None and s["relationship_without_id"] == "unknown"
+    assert s["known_commitments"] == 0 and s["events_of_unknown_relationship"] == 2
 
 
 def test_producer_is_namespace_plus_name():
@@ -129,7 +133,7 @@ def test_s3_commitment_and_decision_join_in_one_trace(s3):
 
 def test_s4_metadata_only_counts(s4):
     s = summarise(s4.run()["records"])
-    assert s["events"] == 1 and s["commitments"] == 1
+    assert s["events"] == 1 and s["known_commitments"] == 1 and s["events_of_unknown_relationship"] == 0
 
 
 def _t(iso):
@@ -159,7 +163,7 @@ def test_child_spans_inside_parent_window(s3):
 
 
 def test_due_time_exported_exactly_as_stated(s1, s2, s3, s4):
-    # SPEC v2.1 rule 10: no more precise than stated; a date stays a date.
+    # SPEC v2.2 rule 10: no more precise than stated; a date stays a date.
     for out, turns in ((s1.run(), turns_of(s1)), (s2.run(), turns_of(s2)), (s3.run(), turns_of(s3)),
                        (s4.run(), turns_of(s4))):
         got = [e["attributes"]["gen_ai.commitment.due_time"] for e in commitment_events(out)]
@@ -214,12 +218,12 @@ def test_summariser_reads_script_stdout(s1):
     buf = io.StringIO()
     s1.run(echo=buf)
     buf.write('# summary\n{\n  "x": 1\n}\n')
-    assert summarise(_records(buf.getvalue().splitlines()))["commitments"] == 2
+    assert summarise(_records(buf.getvalue().splitlines()))["known_commitments"] == 2
 
 
 def test_emitter_takes_type_and_strength_only_from_the_record():
-    # SPEC v2.1 rule 11: no per-call parameter for commitment fields, so they
-    # cannot be hard-coded at the emit call.
+    # SPEC v2.2 rule 11: no per-call parameter for commitment fields, so they
+    # cannot be a constant at the point of emission.
     import inspect
     from commitment_examples.telemetry import emit_commitment
     params = set(inspect.signature(emit_commitment).parameters)
@@ -228,14 +232,70 @@ def test_emitter_takes_type_and_strength_only_from_the_record():
                          "supersedes_message_id", "supersedes_id"}
 
 
-def test_emitter_rejects_supersedes_id_misuse():
-    # SPEC v2.1 rule 2: supersedes.id goes with supersedes.message.id and
-    # differs from the event's own ID (a revision omits it).
+def test_emitter_rejects_supersession_misuse():
+    # SPEC v2.2 rule 2: supersession fields only on a record with an ID, and
+    # supersedes.id differs from the event's own ID (a revision omits it).
     import pytest
     from commitment_examples.telemetry import emit_commitment, pipeline
     with pipeline() as p:
-        for bad in ({"id": "C3", "supersedes_id": "C2"},
-                    {"id": "C1", "supersedes_message_id": "msg-1", "supersedes_id": "C1"}):
+        for bad in ({"supersedes_id": "C2"},
+                    {"supersedes_message_id": "msg-1"},
+                    {"id": "C1", "supersedes_message_id": "msg-1", "supersedes_id": "C1"},
+                    {"id": "C1", "supersedes_id": "C1"}):
             with pytest.raises(ValueError):
                 emit_commitment(p, bad, at="2026-12-14T10:00:00-05:00")
         assert p.exported_records() == []
+
+
+def test_emitter_allows_supersedes_id_without_message_reference():
+    # SPEC v2.2 rule 2: supersedes.id MAY be set alone (emitter validation only;
+    # how a summary reads it waits for the licensed fixture).
+    from commitment_examples.telemetry import emit_commitment, invoke_agent, pipeline
+    with pipeline() as p:
+        with invoke_agent(p, agent_name="a", agent_id=None, conversation_id="c", at="2026-12-14T10:00:00-05:00"):
+            emit_commitment(p, {"id": "C3", "supersedes_id": "C2"}, at="2026-12-14T10:00:01-05:00")
+        a = p.exported_records()[0]["attributes"]
+    assert a["gen_ai.commitment.supersedes.id"] == "C2"
+    assert "gen_ai.commitment.supersedes.message.id" not in a
+
+
+def _emit_one(record):
+    from commitment_examples.telemetry import emit_commitment, invoke_agent, pipeline
+    with pipeline(service_namespace="shop", service_name="support-agent") as p:
+        with invoke_agent(p, agent_name="a", agent_id=None, conversation_id="c", at="2026-12-14T10:00:00-05:00"):
+            emit_commitment(p, record, at="2026-12-14T10:00:01-05:00", message_id="msg-9")
+        return p.exported_records()[0]["attributes"]
+
+
+def test_event_carries_the_records_type_and_strength_not_constants():
+    # SPEC v2.2 rule 11: type and strength come from the record, not a constant
+    # at the point of emission. Scenario 1 uses refund/explicit everywhere, so
+    # other values are needed to tell "from the record" from a literal.
+    for rec_type, rec_strength in (("callback", "conditional"), ("follow_up", "explicit"),
+                                   ("refund", "conditional")):
+        a = _emit_one({"id": "C7", "type": rec_type, "strength": rec_strength})
+        assert a["gen_ai.commitment.type"] == rec_type
+        assert a["gen_ai.commitment.strength"] == rec_strength
+
+
+def test_record_without_type_or_strength_gives_event_without_them():
+    # SPEC v2.2 rules 6 and 11: the emitter supplies no default. When the
+    # record has no strength or type, the event omits the attribute.
+    for record in ({"id": "C8"}, {"id": "C8", "type": None, "strength": None}, {}):
+        a = _emit_one(record)
+        assert "gen_ai.commitment.type" not in a
+        assert "gen_ai.commitment.strength" not in a
+    a = _emit_one({"id": "C8", "type": "callback"})
+    assert a["gen_ai.commitment.type"] == "callback" and "gen_ai.commitment.strength" not in a
+    a = _emit_one({"id": "C8", "strength": "conditional"})
+    assert a["gen_ai.commitment.strength"] == "conditional" and "gen_ai.commitment.type" not in a
+
+
+def test_scenarios_2_to_4_export_no_type_or_strength(s2, s3, s4):
+    # Their records hold no type or strength, so their events carry none.
+    for mod in (s2, s3, s4):
+        assert all("type" not in r and "strength" not in r for r in mod.COMMITMENTS.values())
+        for capture in (None, "EVENT_ONLY"):
+            for e in commitment_events(mod.run(capture=capture)):
+                assert "gen_ai.commitment.type" not in e["attributes"]
+                assert "gen_ai.commitment.strength" not in e["attributes"]

@@ -1,6 +1,6 @@
 """Scenario 1: a repeated commitment vs a separate one.
 
-The SPEC v2.1 section 6 reference scenario (docs/SPEC.md), based on rajeshsoma-git's
+The SPEC v2.2 section 6 reference scenario (docs/SPEC.md), based on rajeshsoma-git's
 synthetic case in issue #866. Self-contained here; nothing is derived from his
 fixture repo, which has no licence yet. Prototype example only.
 
@@ -9,22 +9,23 @@ Tue: the agent repeats that same commitment                 -> C1 again
 Wed: the agent commits to refund order B, same amount/date  -> C2
 
 Every event carries `gen_ai.commitment.type` = `refund` and
-`gen_ai.commitment.strength` = `explicit`, as in SPEC v2.1 section 6. There is
+`gen_ai.commitment.strength` = `explicit`, as in SPEC v2.2 section 6. There is
 no authorization decision link: an explicit commitment with nothing behind it
-is valid and worth recording (SPEC v2.1 rule 6). One producer
+is valid and worth recording (SPEC v2.2 rule 6). One producer
 (`service.namespace` shop, `service.name` support-agent) scopes the IDs.
 
-Expected: 3 message references, 2 commitments (C1 counted once). The Tue event
-repeats C1's ID; that asserts identity only, not that the terms are unchanged
-(SPEC v2.1 rule 2). Each event carries the terms as stated in its own message.
-Variant (--no-ids): the producer has no IDs, so the same 3 events carry no
-`gen_ai.commitment.id` and the relationship between them is "unknown".
+Expected: 3 message references, 2 known commitments (C1 counted once). The Tue
+event repeats C1's ID; that asserts identity only, not that the terms are
+unchanged (SPEC v2.2 rule 2). Each event carries the terms as stated in its own
+message. Variant (--no-ids): the producer has no IDs, so the same 3 events
+carry no `gen_ai.commitment.id`: 0 known commitments plus 3 events of unknown
+relationship (SPEC v2.2 rule 4), not 1, 2 or 3 commitments.
 
 The turns below are hard-coded: the application already knows which turns
 hold a commitment. COMMITMENTS stands in for the application's own commitment
 records: the commitment ID, type, strength, due time, recipient reference and
 description are read from there by the emitter, never written at the emit call
-(SPEC v2.1 rule 11). MESSAGES is the application's message store (what the
+(SPEC v2.2 rule 11). MESSAGES is the application's message store (what the
 agent said) and ORDERS its order records. Neither is emitted; tests check that
 no fragment of them appears in the output.
 
@@ -44,7 +45,7 @@ from commitment_examples.telemetry import emit_commitment, invoke_agent, pipelin
 CONVERSATION = "conv-1"
 RECIPIENT = "cust-123"
 AGENT = "support-agent"
-SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.1 rule 3)
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.2 rule 3)
 SERVICE_NAME = "support-agent"
 
 ORDERS = {"A": {"amount": "150"}, "B": {"amount": "150"}}
