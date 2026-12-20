@@ -70,7 +70,8 @@ def producer_of(record: dict) -> tuple[str | None, str] | None:
     name = res.get(SERVICE_NAME)
     # A missing, non-string, empty or whitespace-only name does not identify a
     # producer, nor do the SDK defaults (`unknown_service`,
-    # `unknown_service:<process>`) (SPEC v2.3 rule 3).
+    # `unknown_service:<process>`) (SPEC v2.3 rule 3). A blank namespace is
+    # read as not set (SPEC v2.3.1 rule 3).
     if not is_identifier(name) or name == "unknown_service" or name.startswith("unknown_service:"):
         return None
     namespace = res.get(SERVICE_NAMESPACE)

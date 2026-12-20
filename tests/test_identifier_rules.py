@@ -1,9 +1,10 @@
-"""SPEC v2.3 rules 3-4: values that are not identifiers.
+"""SPEC v2.3.1 rules 3-4: values that are not identifiers.
 
 A commitment ID, message ID or supersession reference that is not a string, is
 empty or is whitespace-only is not an identifier, and an empty or
-whitespace-only `service.name` does not identify a producer. The emitter and
-pipeline refuse such values. The summariser reads an event that carries one (as
+whitespace-only `service.name` does not identify a producer; a blank
+`service.namespace` is read as not set. The emitter and pipeline refuse such
+values. The summariser reads an event that carries one (as
 a non-conforming producer might export it) as if the value were absent, and
 compares identifiers exactly as recorded.
 
@@ -106,3 +107,24 @@ def test_identifiers_are_compared_exactly():
                       ({"id": "C9", "supersedes_id": "C1 "}, "m4")])
     s = summarise(records)
     assert (s["distinct_commitment_ids"], s["replaced_commitment_ids"], s["known_commitments"]) == (4, 0, 4)
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "\t"])
+def test_pipeline_refuses_blank_service_namespace(bad):
+    with pytest.raises(ValueError):
+        with pipeline(service_name="support-agent", service_namespace=bad):
+            pass
+
+
+@pytest.mark.parametrize("bad", ["", "  ", "\t", 17])
+def test_blank_service_namespace_is_read_as_not_set(bad):
+    """SPEC v2.3.1 rule 3: a blank namespace is not a separate scope. C1 with a
+    blank namespace and C1 with no namespace (same service.name) are one commitment."""
+    records = export([({"id": "C1"}, "m1"), ({"id": "C1"}, "m2")])
+    blank, unset = copy.deepcopy(records[0]), copy.deepcopy(records[1])
+    blank["resource"]["attributes"]["service.namespace"] = bad
+    del unset["resource"]["attributes"]["service.namespace"]
+    s = summarise([blank, unset])
+    assert (s["distinct_commitment_ids"], s["known_commitments"], s["events_of_unknown_relationship"]) == (1, 1, 0)
+    (group,) = message_reference_groups([blank, unset])["groups"]
+    assert group["message_ids"] == ["m1", "m2"]

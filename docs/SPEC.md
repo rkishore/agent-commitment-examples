@@ -1,6 +1,6 @@
 # Provisional spec: `gen_ai.commitment` event (issue #866)
 
-Status: v2.3 (2026-12-20). Provisional draft for implementation in examples;
+Status: v2.3.1 (2026-12-20). Provisional draft for implementation in examples;
 not an OpenTelemetry document; names are placeholders for discussion
 in [#866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866). Everything here is `development` stability. Names below are the
 single source of truth for the examples in this repository; implement them
@@ -11,6 +11,17 @@ References: #866 is [issue #866](https://github.com/open-telemetry/semantic-conv
 [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai). File paths such as
 `model/gen-ai/events.yaml`, `docs/README.md` and `AGENTS.md` refer to that
 repository, not to this one.
+
+Changes since v2.3 (from an independent verification of prototype commit
+`edf6d7b`; two findings fixed, one noted). §4 prose only; no YAML, attribute, enum member, requirement level or
+name changed:
+- Rule 4: if either supersession attribute holds a value that is not an
+  identifier, the event asserts no supersession (replaces an ambiguous
+  parenthetical).
+- Rule 3: an empty or whitespace-only `service.namespace` is treated as not set;
+  producers MUST NOT record one.
+- The §5.2 `supersedes.id` and `supersedes.message.id` notes rely on rule 4 for
+  the empty/whitespace-only restriction rather than repeating it.
 
 Changes since v2.2 (from an independent review of prototype commit `5f02f00`). No attribute, enum member, requirement
 level or name changed:
@@ -256,9 +267,10 @@ Choices:
    different producers that share an ID value are different commitments. A default
    `service.name` (`unknown_service` or `unknown_service:<process>`) does not
    identify a producer, and neither do lost resource attributes. An empty or
-   whitespace-only `service.name` does not identify a producer either. Events whose
-   producer cannot be identified are read as events without an ID (rule 4). One
-   producer spanning several services is Q13.
+   whitespace-only `service.name` does not identify a producer either. An empty or
+   whitespace-only `service.namespace` is treated as not set; producers MUST NOT
+   record one. Events whose producer cannot be identified are read as events
+   without an ID (rule 4). One producer spanning several services is Q13.
 4. **No merging without an ID.** Events without `gen_ai.commitment.id` carry no
    commitment identity. They must not be merged or deduplicated, and identity
    cannot be inferred from description, due time, amount, type, or recipient. The
@@ -275,8 +287,8 @@ Choices:
    ID. Identifier values are compared exactly as recorded, without trimming, case
    folding or other normalization. The same applies to
    `gen_ai.commitment.supersedes.id`, `gen_ai.commitment.message.id` and
-   `gen_ai.commitment.supersedes.message.id` (a supersession reference with such a
-   value asserts nothing).
+   `gen_ai.commitment.supersedes.message.id`. If either supersession attribute
+   holds a value that is not an identifier, the event asserts no supersession.
 5. **Type is low-cardinality and carries no content.** `gen_ai.commitment.type`
    SHOULD come from a small, fixed set of values the producer defines in advance,
    not a value composed per message. Implementations SHOULD document the possible
@@ -738,7 +750,7 @@ Numbers are kept from v1 so existing references stay valid.
 ## 8. Sources
 
 - [Issue #866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866) body and comments, including the replies of
-  2026-12-19/20. v2.1, v2.2 and v2.3 also follow independent reviews of v2, v2.1
+  2026-12-19/20. v2.1 to v2.3.1 also follow independent reviews of v2, v2.1
   and the prototype (not published).
 - Main reference scenarios `reference/scenarios/{azure-ai-evaluation,deepeval,dspy}/scenario.py`
   (evaluator values read from library output; Q7).
