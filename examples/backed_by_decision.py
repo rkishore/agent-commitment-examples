@@ -1,7 +1,7 @@
 """Scenario 3: a commitment linked to an authorization decision.
 
 DEPENDS ON #844; NOT PART OF THE BASE EVENT. The base `gen_ai.commitment`
-event (SPEC v2.2) does not reference `gen_ai.authorization.decision.id`; SPEC v2.2
+event (SPEC v2.3) does not reference `gen_ai.authorization.decision.id`; SPEC v2.3
 section 5.3 adds that link only once PR #844 merges. This script demonstrates
 the optional link against #844's draft names (PR head at 5955a9b,
 https://github.com/open-telemetry/semantic-conventions-genai/pull/844). The
@@ -20,7 +20,7 @@ the decision event, not from the commitment. A decision ID never splits or
 merges commitments. The due time here is stated with
 a time of day, so it is a date-time with a UTC offset. The commitment's ID, due
 time, recipient reference and description are read from the application's
-commitment record (COMMITMENTS; SPEC v2.2 rule 11). Prototype example only.
+commitment record (COMMITMENTS; SPEC v2.3 rule 11). Prototype example only.
 """
 
 import json
@@ -38,7 +38,7 @@ CONVERSATION = "conv-3"
 RECIPIENT = "cust-789"
 AGENT = "support-agent"
 AGENT_ID = "asst-support-1"
-SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.2 rule 3)
+SERVICE_NAMESPACE = "shop"  # producer that scopes commitment IDs (SPEC v2.3 rule 3)
 SERVICE_NAME = "support-agent"
 DECISION_ID = "decision_01J4Z8K2M9X7Q3W5E6R7T8Y9U0"  # example value from #844's registry
 TOOL = "issue_refund"
@@ -77,7 +77,7 @@ def run(capture: str | None = None, echo=None) -> dict:
                 COMMITMENTS[t["commitment"]],
                 at=t["at"],
                 message_id=t["message_id"],
-                decision_id=DECISION_ID,  # optional extra; depends on #844 (SPEC v2.2 section 5.3)
+                decision_id=DECISION_ID,  # optional extra; depends on #844 (SPEC v2.3 section 5.3)
                 response_id=t["response_id"],
                 conversation_id=CONVERSATION,
                 agent_id=AGENT_ID,

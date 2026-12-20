@@ -3,14 +3,21 @@
 It reads telemetry that was already emitted. It does not look at messages and
 does not decide whether anything is a commitment.
 
-Reading rules (SPEC v2.2 section 4, rules 2-4; docs/SPEC.md):
+Reading rules (SPEC v2.3 section 4, rules 2-4; docs/SPEC.md):
 - Identity is always (`service.namespace` when set, `service.name`,
   `gen_ai.commitment.id`) (rule 3), taken from each record's resource
   attributes. Events with the same ID from different producers are different
   commitments.
 - A default `service.name` (`unknown_service` or `unknown_service:<process>`)
-  does not identify a producer, and neither does a missing one (rule 3). Such
-  events are read as events without an ID.
+  does not identify a producer, and neither does a missing, non-string, empty
+  or whitespace-only one (rule 3). Such events are read as events without an
+  ID.
+- An identifier attribute (`gen_ai.commitment.id`, `message.id`,
+  `supersedes.id`, `supersedes.message.id`) whose value is not a string, is
+  empty or is whitespace-only is read as absent (rule 4). A supersession
+  reference with such a value asserts nothing: the event replaces nothing.
+  Identifiers are compared exactly as recorded, without trimming, case folding
+  or other normalization.
 - Events without `gen_ai.commitment.id` carry no identity (rule 4). They are
   never merged, and identity is never inferred from description, due time,
   amount, type or recipient. Mixed input is reported as "N known commitments
@@ -47,18 +54,27 @@ from typing import Iterable
 from .telemetry import (
     COMMITMENT_EVENT, COMMITMENT_ID, COMMITMENT_MESSAGE_ID, COMMITMENT_SUPERSEDES_ID,
     COMMITMENT_SUPERSEDES_MESSAGE_ID, CONVERSATION_ID, SERVICE_NAME, SERVICE_NAMESPACE,
+    is_identifier,
 )
+
+
+def ident(attrs: dict, key: str) -> str | None:
+    """The identifier in `key`, or None if absent or not an identifier (rule 4)."""
+    value = attrs.get(key)
+    return value if is_identifier(value) else None
 
 
 def producer_of(record: dict) -> tuple[str | None, str] | None:
     """(service.namespace or None, service.name), or None if unidentifiable."""
     res = (record.get("resource") or {}).get("attributes") or {}
     name = res.get(SERVICE_NAME)
-    # SDK default names (`unknown_service`, `unknown_service:<process>`) do
-    # not identify a producer (SPEC v2.2 rule 3).
-    if not name or name == "unknown_service" or str(name).startswith("unknown_service:"):
+    # A missing, non-string, empty or whitespace-only name does not identify a
+    # producer, nor do the SDK defaults (`unknown_service`,
+    # `unknown_service:<process>`) (SPEC v2.3 rule 3).
+    if not is_identifier(name) or name == "unknown_service" or name.startswith("unknown_service:"):
         return None
-    return (res.get(SERVICE_NAMESPACE) or None, name)
+    namespace = res.get(SERVICE_NAMESPACE)
+    return (namespace if is_identifier(namespace) else None, name)
 
 
 def summarise(records: Iterable[dict]) -> dict:
@@ -74,22 +90,24 @@ def summarise(records: Iterable[dict]) -> dict:
     for e in events:
         a = e.get("attributes") or {}
         producer = producer_of(e)
-        if COMMITMENT_MESSAGE_ID in a:
-            message_refs.add((producer, a[COMMITMENT_MESSAGE_ID]))
-        if COMMITMENT_ID not in a:
+        cid, msg_id = ident(a, COMMITMENT_ID), ident(a, COMMITMENT_MESSAGE_ID)
+        if msg_id is not None:
+            message_refs.add((producer, msg_id))
+        if cid is None:
             without_id += 1
             continue
         if producer is None:
             without_producer += 1
             continue
-        identities.add((producer, a[COMMITMENT_ID]))
-        if COMMITMENT_MESSAGE_ID in a:
-            key = (producer, a[COMMITMENT_MESSAGE_ID], a[COMMITMENT_ID])
-            statements.setdefault(key, set()).add(a.get(CONVERSATION_ID))
-        old_id = a.get(COMMITMENT_SUPERSEDES_ID)
-        if old_id is not None and old_id != a[COMMITMENT_ID]:
-            replacements.append((producer, a.get(COMMITMENT_SUPERSEDES_MESSAGE_ID), old_id,
-                                 a.get(CONVERSATION_ID)))
+        identities.add((producer, cid))
+        if msg_id is not None:
+            statements.setdefault((producer, msg_id, cid), set()).add(a.get(CONVERSATION_ID))
+        old_id = ident(a, COMMITMENT_SUPERSEDES_ID)
+        old_msg = a.get(COMMITMENT_SUPERSEDES_MESSAGE_ID)
+        if old_msg is not None and not is_identifier(old_msg):
+            continue  # a reference with a non-identifier value asserts nothing
+        if old_id is not None and old_id != cid:
+            replacements.append((producer, old_msg, old_id, a.get(CONVERSATION_ID)))
     replaced = set()
     for producer, msg, old_id, conv in replacements:
         if msg is None:
@@ -123,7 +141,8 @@ def summarise(records: Iterable[dict]) -> dict:
 def message_reference_groups(records: Iterable[dict]) -> dict:
     """Message references grouped by producer-scoped identity (rules 3-4).
 
-    `groups` lists each (producer, `gen_ai.commitment.id`) with the
+    IDs that are not identifiers (rule 4) are read as absent. `groups` lists
+    each (producer, `gen_ai.commitment.id`) with the
     `gen_ai.commitment.message.id` of every event that carries it, one entry per
     event (repeats are kept). `unresolved` lists (producer or None, message ID)
     for each event without an ID or identifiable producer, one entry per event,
@@ -137,11 +156,11 @@ def message_reference_groups(records: Iterable[dict]) -> dict:
             continue
         a = e.get("attributes") or {}
         producer = producer_of(e)
-        msg = a.get(COMMITMENT_MESSAGE_ID)
-        if COMMITMENT_ID not in a or producer is None:
+        msg, cid = ident(a, COMMITMENT_MESSAGE_ID), ident(a, COMMITMENT_ID)
+        if cid is None or producer is None:
             unresolved.append((producer, msg))
         else:
-            groups.setdefault((producer, a[COMMITMENT_ID]), []).append(msg)
+            groups.setdefault((producer, cid), []).append(msg)
 
     def pkey(producer):
         return (producer[0] or "", producer[1]) if producer else ("", "")

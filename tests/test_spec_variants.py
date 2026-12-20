@@ -1,8 +1,8 @@
-"""SPEC v2.2 section 6 variants (a)-(f), each applied to the base table.
+"""SPEC v2.3 section 6 variants (a)-(f), each applied to the base table.
 
 The base table is scenario 1 (examples/repeated_vs_separate.py): C1 on Mon and
 Tue, C2 on Wed, one producer (shop / support-agent). Each variant adds the
-event(s) SPEC v2.2 section 6 describes, emitted through `emit_commitment` and
+event(s) SPEC v2.3 section 6 describes, emitted through `emit_commitment` and
 the SDK console exporter, and checks the expected result read from the
 exported records. The fixture cases (test_fixture_vectors.py) cover similar
 ground with his own data; these use the SPEC's table so its stated numbers are
@@ -20,7 +20,7 @@ NS, NAME = S1.SERVICE_NAMESPACE, S1.SERVICE_NAME
 THU, FRI = "2026-12-17T11:00:00-05:00", "2026-12-18T11:00:00-05:00"
 
 # Records added by the variants, as the application's commitment records hold
-# them after the change (SPEC v2.2 rule 11).
+# them after the change (SPEC v2.3 rule 11).
 REVISED_A = {**S1.COMMITMENTS["refund-A"], "due_time": "2026-12-21", "supersedes_message_id": "msg-tue",
              "description": "refund $150 for order A"}
 AMOUNT_A = {**S1.COMMITMENTS["refund-A"], "supersedes_message_id": "msg-tue",
@@ -138,3 +138,59 @@ def test_f_mixed_ids_report_known_plus_unknown():
     c1 = [x for x in g["groups"] if x["id"] == "C1"][0]
     assert c1["message_ids"] == ["msg-mon", "msg-tue"]  # not merged although all terms match
     assert summarise(list(reversed(records))) == s
+
+
+# ---- Replacement edge cases (rules 2-3: references resolve only within the
+# same producer; a pair that does not resolve changes no count) -------------
+
+
+def test_c_replacement_from_another_producer_does_not_resolve():
+    """billing-agent's C3 names supersedes.id C2, but C2 belongs to shop's
+    support-agent. References resolve only within the same producer, so shop's
+    C2 is not replaced."""
+    base, _ = run()
+    record = {k: v for k, v in CREDIT_B.items() if k != "supersedes_message_id"}
+    with pipeline(service_namespace=NS, service_name="billing-agent") as p:
+        emit(p, record, THU, "msg-bill-thu")
+        billing = p.exported_records()
+    s = summarise(base + billing)
+    assert s["replaced_commitment_ids"] == 0
+    assert (s["distinct_commitment_ids"], s["known_commitments"]) == (3, 3)
+    assert summarise(base)["known_commitments"] == 2  # shop's count unchanged by billing's event
+    assert summarise(billing + base) == s
+
+
+@pytest.mark.parametrize("message_ref", ["msg-nonexistent", "msg-mon"])
+def test_c_supersedes_pair_that_does_not_resolve_asserts_nothing(message_ref):
+    """C3 sets supersedes.id C2 with a supersedes.message.id that names no
+    earlier event of C2: either no such message, or msg-mon, which recorded C1.
+    The pair does not resolve, so C2 is not replaced and the count is unchanged."""
+    record = {**CREDIT_B, "supersedes_message_id": message_ref}
+    records, _ = run([(record, THU, "msg-thu")])
+    s = summarise(records)
+    assert (s["distinct_commitment_ids"], s["replaced_commitment_ids"], s["known_commitments"]) == (3, 0, 3)
+    assert summarise(list(reversed(records))) == s
+
+
+def test_c_supersedes_pair_across_conversations_does_not_resolve():
+    """The pair names msg-wed of C2, but the replacing event carries a different
+    gen_ai.conversation.id, so the reference does not resolve (rule 2)."""
+    with pipeline(service_namespace=NS, service_name=NAME) as p:
+        for t in S1.TURNS:
+            emit(p, S1.COMMITMENTS[t["commitment"]], t["at"], t["message_id"])
+        with invoke_agent(p, agent_name=S1.AGENT, agent_id=None, conversation_id="conv-other", at=THU):
+            emit_commitment(p, CREDIT_B, at=THU, message_id="msg-thu", conversation_id="conv-other",
+                            agent_name=S1.AGENT)
+        records = p.exported_records()
+    s = summarise(records)
+    assert (s["replaced_commitment_ids"], s["known_commitments"]) == (0, 3)
+
+
+def test_groups_keep_repeated_message_references():
+    """A redelivered event (C1 recorded twice for the same message) gives two
+    entries in its group: one per event, repeats kept."""
+    records, _ = run([(S1.COMMITMENTS["refund-A"], THU, "msg-tue")])
+    c1 = [x for x in message_reference_groups(records)["groups"] if x["id"] == "C1"][0]
+    assert c1["message_ids"] == ["msg-mon", "msg-tue", "msg-tue"]
+    s = summarise(records)
+    assert (s["events"], s["message_references"], s["known_commitments"]) == (4, 3, 2)

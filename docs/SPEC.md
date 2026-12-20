@@ -1,6 +1,6 @@
 # Provisional spec: `gen_ai.commitment` event (issue #866)
 
-Status: v2.2 (2026-12-20). Provisional draft for implementation in examples;
+Status: v2.3 (2026-12-20). Provisional draft for implementation in examples;
 not an OpenTelemetry document; names are placeholders for discussion
 in [#866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866). Everything here is `development` stability. Names below are the
 single source of truth for the examples in this repository; implement them
@@ -11,6 +11,22 @@ References: #866 is [issue #866](https://github.com/open-telemetry/semantic-conv
 [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai). File paths such as
 `model/gen-ai/events.yaml`, `docs/README.md` and `AGENTS.md` refer to that
 repository, not to this one.
+
+Changes since v2.2 (from an independent review of prototype commit `5f02f00`). No attribute, enum member, requirement
+level or name changed:
+- Rule 4: a `gen_ai.commitment.id` that is not a string, is empty or is
+  whitespace-only is not an identifier; producers MUST NOT record one, and such
+  an event is read as an event without an ID. Identifiers are compared exactly as
+  recorded. The same applies to `message.id`, `supersedes.id` and
+  `supersedes.message.id`.
+- Rule 3: an empty or whitespace-only `service.name` does not identify a producer.
+- §5.2 YAML: the `gen_ai.commitment.id` and `gen_ai.commitment.message.id` notes
+  gain "MUST NOT be empty or contain only whitespace".
+- §6 and §8: stale "pending until the fixture has a licence" text replaced.
+  rajeshsoma-git's fixture is Apache-2.0 since `3dfc7be`; the prototype adapts
+  its 16 vectors with attribution and exercises variants (a)-(f) and arjun2075's
+  revision cases A-D. §6 notes that the fixture's blank-ID case is covered by
+  rule 4.
 
 Changes since v2.1 (from an independent review of v2.1). No
 attribute, enum member or requirement level was added, removed or renamed; two
@@ -239,7 +255,8 @@ Choices:
    same scope. Several agents within one service share its scope. Events from
    different producers that share an ID value are different commitments. A default
    `service.name` (`unknown_service` or `unknown_service:<process>`) does not
-   identify a producer, and neither do lost resource attributes. Events whose
+   identify a producer, and neither do lost resource attributes. An empty or
+   whitespace-only `service.name` does not identify a producer either. Events whose
    producer cannot be identified are read as events without an ID (rule 4). One
    producer spanning several services is Q13.
 4. **No merging without an ID.** Events without `gen_ai.commitment.id` carry no
@@ -252,7 +269,14 @@ Choices:
    as an event of unknown relationship, not added to the known count and not
    merged; summaries report "N known commitments plus M events of unknown
    relationship". (Phrased as how to read the data, not as a consumer MUST, which
-   the repo does not use.)
+   the repo does not use.) A `gen_ai.commitment.id` value that is not a string, is
+   empty, or contains only whitespace is not an identifier. Producers MUST NOT
+   record such a value; an event that carries one is read as an event without an
+   ID. Identifier values are compared exactly as recorded, without trimming, case
+   folding or other normalization. The same applies to
+   `gen_ai.commitment.supersedes.id`, `gen_ai.commitment.message.id` and
+   `gen_ai.commitment.supersedes.message.id` (a supersession reference with such a
+   value asserts nothing).
 5. **Type is low-cardinality and carries no content.** `gen_ai.commitment.type`
    SHOULD come from a small, fixed set of values the producer defines in advance,
    not a value composed per message. Implementations SHOULD document the possible
@@ -399,8 +423,9 @@ invoke agent docs, as with #844's `gen_ai.authorization.decision` (on `main`,
       The producer assigns the identifier, and it MUST be unique across all
       instances of the producing service. A repeat or revision of the same
       commitment records the same identifier; a new commitment records a new one.
-      A repeated identifier does not imply unchanged terms. It MUST NOT embed
-      message text, amounts, or user data.
+      A repeated identifier does not imply unchanged terms. It MUST NOT be
+      empty or contain only whitespace, and MUST NOT embed message text,
+      amounts, or user data.
     examples: ['c-123']
     stability: development
   - key: gen_ai.commitment.type
@@ -455,8 +480,8 @@ invoke agent docs, as with #844's `gen_ai.authorization.decision` (on `main`,
     brief: The identifier of the message that holds a commitment.
     note: |
       MUST be unique across all instances of the producing service, the same
-      scope as `gen_ai.commitment.id`. It MUST NOT embed message text, amounts,
-      or user data.
+      scope as `gen_ai.commitment.id`. It MUST NOT be empty or contain only
+      whitespace, and MUST NOT embed message text, amounts, or user data.
     examples: ['msg-42']
     stability: development
   - key: gen_ai.commitment.supersedes.message.id
@@ -560,9 +585,8 @@ Expected:
   the agent runtime. Type and strength are read from that record, not composed per
   message (rule 11).
 
-Variants (each applied to the base table separately). Variants (a)-(f) are
-**pending in prototypes until aligned with rajeshsoma-git's fixture once it has a
-licence**:
+Variants (each applied to the base table separately); all are exercised by the
+prototype (`tests/test_spec_variants.py`):
 - **(a) Revision** (arjun2075). Thu 2026-12-17: the order A refund will now arrive
   by Monday. Event: `id` `C1`, `message.id` `msg-thu`, `due_time` `2026-12-21`,
   `type` `refund`, `strength` `explicit`, `supersedes.message.id` `msg-tue`, no
@@ -610,9 +634,14 @@ licence**:
   "unknown"). (rajeshsoma-git's fixture reports the same shape for its
   case: 3 known plus 1 unknown.)
 
-The scenario will be aligned with rajeshsoma-git's published fixture
-([genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture)) once that repo
-has a licence. Nothing from it is copied here.
+rajeshsoma-git's fixture
+([genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture)) is Apache-2.0
+since `3dfc7be`. The prototype adapts its 16 vectors as test data, with
+attribution (`tests/fixture/`); this spec copies nothing from it. The prototype
+also tests arjun2075's revision cases A-D from his #866 comment of 2026-12-20
+(`tests/test_revision_regression.py`). The fixture's case "absent fields and
+blank IDs remain unresolved" is covered by rule 4: a blank or non-string ID is
+read as no ID.
 
 ## 7. Open questions
 
@@ -709,8 +738,8 @@ Numbers are kept from v1 so existing references stay valid.
 ## 8. Sources
 
 - [Issue #866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866) body and comments, including the replies of
-  2026-12-19/20. v2.1 and v2.2 also follow independent reviews of v2 and v2.1
-  (not published).
+  2026-12-19/20. v2.1, v2.2 and v2.3 also follow independent reviews of v2, v2.1
+  and the prototype (not published).
 - Main reference scenarios `reference/scenarios/{azure-ai-evaluation,deepeval,dspy}/scenario.py`
   (evaluator values read from library output; Q7).
 - Credits: rajeshsoma-git (refund scenario; strength and type independent of
@@ -718,9 +747,10 @@ Numbers are kept from v1 so existing references stay valid.
   question, producer scope as an explicit assumption vs a broader scope, which
   rule 3 makes normative and Q13 keeps open; mixed-ID case, a repeat without a
   reliable ID; fixture [genai-commitment-correlation-fixture](https://github.com/rajeshsoma-git/genai-commitment-correlation-fixture) at
-  `c33b3a4`, read for case list only, no licence, nothing copied). arjun2075
-  (revision case: a repeated ID is silent on content; supersession reference;
-  event should not depend on #844; minimal strength set). englandem (opt-in
+  `3dfc7be`, Apache-2.0, adapted as test data in the prototype, nothing copied
+  into this spec). arjun2075 (revision case: a repeated ID is silent on content;
+  supersession reference; event should not depend on #844; minimal strength set;
+  revision cases A-D, #866 comment of 2026-12-20). englandem (opt-in
   description, opaque ID).
 - [PR #844](https://github.com/open-telemetry/semantic-conventions-genai/pull/844) description and discussion; PR head
   at `5955a9b342fc6752831c0c9bd04b405c3cae79ce` (used only for §5.3 and

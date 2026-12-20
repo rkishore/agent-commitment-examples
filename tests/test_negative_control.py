@@ -5,7 +5,7 @@ Both matchers run on the same exported events from one scenario 1 run.
 - by_content joins each event's `gen_ai.commitment.message.id` to the
   application's message store and order records (which stay out of
   telemetry) and keys on (promise wording, amount, due_time). This is the
-  matching SPEC v2.2 rule 4 rules out.
+  matching SPEC v2.3 rule 4 rules out.
 - by_id keys on `gen_ai.commitment.id`.
 
 The agent's sentence is identical on all three days and both orders are $150

@@ -14,7 +14,7 @@ m2 keeps C1 and states:
 All four count one commitment, in either order. With content capture off no
 "$" or amount is exported; with EVENT_ONLY the description tells A from C.
 C is kept as a regression test: without the reference, "unchanged" would be a
-guess (SPEC v2.2 rule 2).
+guess (SPEC v2.3 rule 2).
 """
 
 import pytest
