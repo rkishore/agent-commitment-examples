@@ -1,6 +1,6 @@
 # Provisional spec: `gen_ai.commitment` event (issue #866)
 
-Status: v2.3.1 (2026-12-20). Provisional draft for implementation in examples;
+Status: v2.3.1 (2026-12-20; editorial correction, 2026-12-20). Provisional draft for implementation in examples;
 not an OpenTelemetry document; names are placeholders for discussion
 in [#866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866). Everything here is `development` stability. Names below are the
 single source of truth for the examples in this repository; implement them
@@ -13,15 +13,15 @@ References: #866 is [issue #866](https://github.com/open-telemetry/semantic-conv
 repository, not to this one.
 
 Changes since v2.3 (from an independent verification of prototype commit
-`edf6d7b`; two findings fixed, one noted). §4 prose only; no YAML, attribute, enum member, requirement level or
+`edf6d7b`; two findings fixed; a third, adding the empty/whitespace-only
+restriction to the §5.2 `supersedes.*` notes, not applied because rule 4
+covers it). §4 prose only; no YAML, attribute, enum member, requirement level or
 name changed:
 - Rule 4: if either supersession attribute holds a value that is not an
   identifier, the event asserts no supersession (replaces an ambiguous
   parenthetical).
-- Rule 3: an empty or whitespace-only `service.namespace` is treated as not set;
-  producers MUST NOT record one.
-- The §5.2 `supersedes.id` and `supersedes.message.id` notes rely on rule 4 for
-  the empty/whitespace-only restriction rather than repeating it.
+- Rule 3: a `service.namespace` that is not a string, is empty, or contains
+  only whitespace is treated as not set; producers MUST NOT record one.
 
 Changes since v2.2 (from an independent review of prototype commit `5f02f00`). No attribute, enum member, requirement
 level or name changed:
@@ -267,10 +267,11 @@ Choices:
    different producers that share an ID value are different commitments. A default
    `service.name` (`unknown_service` or `unknown_service:<process>`) does not
    identify a producer, and neither do lost resource attributes. An empty or
-   whitespace-only `service.name` does not identify a producer either. An empty or
-   whitespace-only `service.namespace` is treated as not set; producers MUST NOT
-   record one. Events whose producer cannot be identified are read as events
-   without an ID (rule 4). One producer spanning several services is Q13.
+   whitespace-only `service.name` does not identify a producer either. A
+   `service.namespace` that is not a string, is empty, or contains only
+   whitespace is treated as not set; producers MUST NOT record one. Events whose
+   producer cannot be identified are read as events without an ID (rule 4). One
+   producer spanning several services is Q13.
 4. **No merging without an ID.** Events without `gen_ai.commitment.id` carry no
    commitment identity. They must not be merged or deduplicated, and identity
    cannot be inferred from description, due time, amount, type, or recipient. The
