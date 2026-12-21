@@ -17,7 +17,7 @@ ID can be legitimate, while a malformed one is a producer bug that a reader or
 validator may want to surface). §4 prose only; no YAML, attribute, enum member,
 requirement level or name changed:
 - Rule 4: a missing ID may be legitimate, a malformed one is a producer error. A
-  reader or validator MAY report events carrying a malformed identifier
+  reader or validator can report events carrying a malformed identifier
   attribute separately, for example as a count, but still reads them as rule 4
   says; reporting changes no grouping result. The prototype reports only
   malformed `gen_ai.commitment.id` values (`malformed_id_events`).
@@ -28,8 +28,9 @@ Changes since v2.3 (from an independent verification of prototype commit
 `edf6d7b`; two findings fixed; a third, adding the empty/whitespace-only
 restriction to the §5.2 `supersedes.*` notes, not applied because rule 4
 covers it). §4 prose only; no YAML, attribute, enum member, requirement level or
-name changed. An editorial correction the same day (still v2.3.1) extended the not-set reading and the producer MUST NOT
-to a non-string `service.namespace`, and corrected this list:
+name changed. An editorial correction the same day (still v2.3.1) extended the
+not-set reading and the producer MUST NOT to a non-string `service.namespace`,
+and corrected this list:
 - Rule 4: if either supersession attribute holds a value that is not an
   identifier, the event asserts no supersession (replaces an ambiguous
   parenthetical).
@@ -298,18 +299,16 @@ Choices:
    the repo does not use.) A `gen_ai.commitment.id` value that is not a string, is
    empty, or contains only whitespace is not an identifier. Producers MUST NOT
    record such a value; an event that carries one is read as an event without an
-   ID. A missing ID may be legitimate (the producer assigned none), whereas a
-   malformed one is a producer error. A reader or validator MAY report events
-   that carry a malformed `gen_ai.commitment.id` (or a malformed supersession or
-   message ID attribute) separately, for example as a count, but MUST still read
-   such an event as one without an ID (for a supersession attribute, as
-   asserting no supersession; for a message ID attribute, as carrying none);
-   reporting changes no grouping result. Identifier values are compared exactly
-   as recorded, without trimming, case folding or other normalization. The same
-   applies to
+   ID. Identifier values are compared exactly as recorded, without trimming, case
+   folding or other normalization. The same applies to
    `gen_ai.commitment.supersedes.id`, `gen_ai.commitment.message.id` and
    `gen_ai.commitment.supersedes.message.id`. If either supersession attribute
    holds a value that is not an identifier, the event asserts no supersession.
+   A missing ID may be legitimate (the producer assigned none), whereas a
+   malformed one is a producer error. A reader or validator can report events
+   that carry a malformed identifier attribute separately, for example as a
+   count; such an event is still read as this rule says, so reporting changes no
+   grouping result.
 5. **Type is low-cardinality and carries no content.** `gen_ai.commitment.type`
    SHOULD come from a small, fixed set of values the producer defines in advance,
    not a value composed per message. Implementations SHOULD document the possible

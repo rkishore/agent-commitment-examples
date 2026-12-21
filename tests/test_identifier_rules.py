@@ -1,10 +1,10 @@
 """SPEC v2.3.2 rules 3-4: values that are not identifiers.
 
 A commitment ID, message ID or supersession reference that is not a string, is
-empty or is whitespace-only is not an identifier, and an empty or
-whitespace-only `service.name` does not identify a producer; a blank
-`service.namespace` is read as not set. The emitter and pipeline refuse such
-values. The summariser reads an event that carries one (as
+empty or is whitespace-only is not an identifier, and a `service.name` that is
+not a string, is empty or is whitespace-only does not identify a producer; a
+blank or non-string `service.namespace` is read as not set. The emitter and
+pipeline refuse such values. The summariser reads an event that carries one (as
 a non-conforming producer might export it) as if the value were absent, and
 compares identifiers exactly as recorded.
 
@@ -142,7 +142,7 @@ def _missing_empty_blank_nonstring_valid():
 
 def test_malformed_ids_are_counted_separately():
     """SPEC v2.3.2 rule 4: a missing ID may be legitimate, a malformed one is a
-    producer error that a reader MAY report. Only the three present-but-malformed
+    producer error that a reader can report. Only the three present-but-malformed
     IDs are counted; all four events without an identifier stay of unknown
     relationship, exactly as without the count."""
     s = summarise(_missing_empty_blank_nonstring_valid())
@@ -177,3 +177,14 @@ def test_malformed_id_from_unidentifiable_producer_is_still_counted():
     rec["resource"]["attributes"]["service.name"] = "unknown_service"
     s = summarise([rec])
     assert (s["malformed_id_events"], s["events_without_id"], s["events_without_producer"]) == (1, 1, 0)
+
+
+@pytest.mark.parametrize("key", ["gen_ai.commitment.message.id",
+                                 "gen_ai.commitment.supersedes.id",
+                                 "gen_ai.commitment.supersedes.message.id"])
+def test_only_malformed_commitment_id_is_counted(key):
+    """Only `gen_ai.commitment.id` is counted: an event with a valid commitment ID
+    and a malformed message ID or supersession attribute is not counted."""
+    (good,) = export([({"id": "C1"}, "m1")])
+    s = summarise([with_attr(good, key, "")])
+    assert (s["malformed_id_events"], s["known_commitments"]) == (0, 1)
