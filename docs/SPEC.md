@@ -1,6 +1,6 @@
 # Provisional spec: `gen_ai.commitment` event (issue #866)
 
-Status: v2.3.1 (2026-12-20; editorial correction, 2026-12-20). Provisional draft for implementation in examples;
+Status: v2.3.2 (2026-12-21). Provisional draft for implementation in examples;
 not an OpenTelemetry document; names are placeholders for discussion
 in [#866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866). Everything here is `development` stability. Names below are the
 single source of truth for the examples in this repository; implement them
@@ -12,11 +12,24 @@ References: #866 is [issue #866](https://github.com/open-telemetry/semantic-conv
 `model/gen-ai/events.yaml`, `docs/README.md` and `AGENTS.md` refer to that
 repository, not to this one.
 
+Changes since v2.3.1 (from rajeshsoma-git's comment on issue #866: an absent
+ID can be legitimate, while a malformed one is a producer bug that a reader or
+validator may want to surface). §4 prose only; no YAML, attribute, enum member,
+requirement level or name changed:
+- Rule 4: a missing ID may be legitimate, a malformed one is a producer error. A
+  reader or validator MAY report events carrying a malformed identifier
+  attribute separately, for example as a count, but still reads them as rule 4
+  says; reporting changes no grouping result. The prototype reports only
+  malformed `gen_ai.commitment.id` values (`malformed_id_events`).
+- Rule 3: a non-string `service.name` does not identify a producer (the
+  prototype already read it so).
+
 Changes since v2.3 (from an independent verification of prototype commit
 `edf6d7b`; two findings fixed; a third, adding the empty/whitespace-only
 restriction to the §5.2 `supersedes.*` notes, not applied because rule 4
 covers it). §4 prose only; no YAML, attribute, enum member, requirement level or
-name changed:
+name changed. An editorial correction the same day (still v2.3.1) extended the not-set reading and the producer MUST NOT
+to a non-string `service.namespace`, and corrected this list:
 - Rule 4: if either supersession attribute holds a value that is not an
   identifier, the event asserts no supersession (replaces an ambiguous
   parenthetical).
@@ -266,12 +279,12 @@ Choices:
    same scope. Several agents within one service share its scope. Events from
    different producers that share an ID value are different commitments. A default
    `service.name` (`unknown_service` or `unknown_service:<process>`) does not
-   identify a producer, and neither do lost resource attributes. An empty or
-   whitespace-only `service.name` does not identify a producer either. A
-   `service.namespace` that is not a string, is empty, or contains only
-   whitespace is treated as not set; producers MUST NOT record one. Events whose
-   producer cannot be identified are read as events without an ID (rule 4). One
-   producer spanning several services is Q13.
+   identify a producer, and neither do lost resource attributes. A `service.name`
+   that is not a string, is empty, or contains only whitespace does not identify
+   a producer either. A `service.namespace` that is not a string, is empty, or
+   contains only whitespace is treated as not set; producers MUST NOT record one.
+   Events whose producer cannot be identified are read as events without an ID
+   (rule 4). One producer spanning several services is Q13.
 4. **No merging without an ID.** Events without `gen_ai.commitment.id` carry no
    commitment identity. They must not be merged or deduplicated, and identity
    cannot be inferred from description, due time, amount, type, or recipient. The
@@ -285,8 +298,15 @@ Choices:
    the repo does not use.) A `gen_ai.commitment.id` value that is not a string, is
    empty, or contains only whitespace is not an identifier. Producers MUST NOT
    record such a value; an event that carries one is read as an event without an
-   ID. Identifier values are compared exactly as recorded, without trimming, case
-   folding or other normalization. The same applies to
+   ID. A missing ID may be legitimate (the producer assigned none), whereas a
+   malformed one is a producer error. A reader or validator MAY report events
+   that carry a malformed `gen_ai.commitment.id` (or a malformed supersession or
+   message ID attribute) separately, for example as a count, but MUST still read
+   such an event as one without an ID (for a supersession attribute, as
+   asserting no supersession; for a message ID attribute, as carrying none);
+   reporting changes no grouping result. Identifier values are compared exactly
+   as recorded, without trimming, case folding or other normalization. The same
+   applies to
    `gen_ai.commitment.supersedes.id`, `gen_ai.commitment.message.id` and
    `gen_ai.commitment.supersedes.message.id`. If either supersession attribute
    holds a value that is not an identifier, the event asserts no supersession.

@@ -3,7 +3,7 @@
 It reads telemetry that was already emitted. It does not look at messages and
 does not decide whether anything is a commitment.
 
-Reading rules (SPEC v2.3 section 4, rules 2-4; docs/SPEC.md):
+Reading rules (SPEC v2.3.2 section 4, rules 2-4; docs/SPEC.md):
 - Identity is always (`service.namespace` when set, `service.name`,
   `gen_ai.commitment.id`) (rule 3), taken from each record's resource
   attributes. Events with the same ID from different producers are different
@@ -18,6 +18,12 @@ Reading rules (SPEC v2.3 section 4, rules 2-4; docs/SPEC.md):
   reference with such a value asserts nothing: the event replaces nothing.
   Identifiers are compared exactly as recorded, without trimming, case folding
   or other normalization.
+- A missing ID may be legitimate; a malformed one is a producer error (SPEC
+  v2.3.2 rule 4). `malformed_id_events` counts events whose
+  `gen_ai.commitment.id` attribute is present but not an identifier. Those
+  events are still read as events without an ID, so the count changes no other
+  field or grouping. Only `gen_ai.commitment.id` is counted, not the message ID
+  or supersession attributes.
 - Events without `gen_ai.commitment.id` carry no identity (rule 4). They are
   never merged, and identity is never inferred from description, due time,
   amount, type or recipient. Mixed input is reported as "N known commitments
@@ -70,7 +76,7 @@ def producer_of(record: dict) -> tuple[str | None, str] | None:
     name = res.get(SERVICE_NAME)
     # A missing, non-string, empty or whitespace-only name does not identify a
     # producer, nor do the SDK defaults (`unknown_service`,
-    # `unknown_service:<process>`) (SPEC v2.3 rule 3). A blank namespace is
+    # `unknown_service:<process>`) (SPEC v2.3.2 rule 3). A blank namespace is
     # read as not set (SPEC v2.3.1 rule 3).
     if not is_identifier(name) or name == "unknown_service" or name.startswith("unknown_service:"):
         return None
@@ -88,12 +94,15 @@ def summarise(records: Iterable[dict]) -> dict:
     replacements = []
     without_id = 0
     without_producer = 0
+    malformed_id = 0
     for e in events:
         a = e.get("attributes") or {}
         producer = producer_of(e)
         cid, msg_id = ident(a, COMMITMENT_ID), ident(a, COMMITMENT_MESSAGE_ID)
         if msg_id is not None:
             message_refs.add((producer, msg_id))
+        if COMMITMENT_ID in a and cid is None:
+            malformed_id += 1  # present but not an identifier (rule 4); still read as no ID
         if cid is None:
             without_id += 1
             continue
@@ -136,6 +145,10 @@ def summarise(records: Iterable[dict]) -> dict:
         # count and not merged (rule 4).
         "events_of_unknown_relationship": unknown,
         "summary": f"{known} known commitments plus {unknown} events of unknown relationship",
+        # Events whose gen_ai.commitment.id is present but not an identifier (a
+        # producer error, SPEC v2.3.2 rule 4). Already counted in
+        # events_without_id; reported separately, changes no other field.
+        "malformed_id_events": malformed_id,
     }
 
 

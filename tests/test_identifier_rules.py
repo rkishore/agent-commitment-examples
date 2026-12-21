@@ -1,4 +1,4 @@
-"""SPEC v2.3.1 rules 3-4: values that are not identifiers.
+"""SPEC v2.3.2 rules 3-4: values that are not identifiers.
 
 A commitment ID, message ID or supersession reference that is not a string, is
 empty or is whitespace-only is not an identifier, and an empty or
@@ -128,3 +128,52 @@ def test_blank_service_namespace_is_read_as_not_set(bad):
     assert (s["distinct_commitment_ids"], s["known_commitments"], s["events_of_unknown_relationship"]) == (1, 1, 0)
     (group,) = message_reference_groups([blank, unset])["groups"]
     assert group["message_ids"] == ["m1", "m2"]
+
+
+def _missing_empty_blank_nonstring_valid():
+    """Five events, one per kind of commitment ID: missing, '', '   ', 17, valid."""
+    records = export([({}, "m1"), ({"id": "PLACEHOLDER-E"}, "m2"), ({"id": "PLACEHOLDER-W"}, "m3"),
+                      ({"id": "PLACEHOLDER-N"}, "m4"), ({"id": "C1"}, "m5")])
+    assert "gen_ai.commitment.id" not in records[0]["attributes"]
+    return [records[0], with_attr(records[1], "gen_ai.commitment.id", ""),
+            with_attr(records[2], "gen_ai.commitment.id", "   "),
+            with_attr(records[3], "gen_ai.commitment.id", 17), records[4]]
+
+
+def test_malformed_ids_are_counted_separately():
+    """SPEC v2.3.2 rule 4: a missing ID may be legitimate, a malformed one is a
+    producer error that a reader MAY report. Only the three present-but-malformed
+    IDs are counted; all four events without an identifier stay of unknown
+    relationship, exactly as without the count."""
+    s = summarise(_missing_empty_blank_nonstring_valid())
+    assert s["malformed_id_events"] == 3
+    assert (s["known_commitments"], s["events_without_id"], s["events_of_unknown_relationship"]) == (1, 4, 4)
+    assert s["summary"] == "1 known commitments plus 4 events of unknown relationship"
+
+
+def test_malformed_id_count_changes_no_grouping_in_any_order():
+    """The count is reported alongside; every other field and the reference groups
+    are the same as if each malformed ID were simply absent, in every order."""
+    import itertools
+
+    records = _missing_empty_blank_nonstring_valid()
+    absent = [records[0]] + [copy.deepcopy(r) for r in records[1:4]] + [records[4]]
+    for r in absent[1:4]:
+        del r["attributes"]["gen_ai.commitment.id"]
+    base = summarise(absent)
+    assert base["malformed_id_events"] == 0
+    base_groups = message_reference_groups(absent)
+    for order in itertools.permutations(records):
+        s = summarise(list(order))
+        assert s["malformed_id_events"] == 3
+        assert {k: v for k, v in s.items() if k != "malformed_id_events"} == \
+            {k: v for k, v in base.items() if k != "malformed_id_events"}
+        assert message_reference_groups(list(order)) == base_groups
+
+
+def test_malformed_id_from_unidentifiable_producer_is_still_counted():
+    (good,) = export([({"id": "C1"}, "m1")])
+    rec = with_attr(good, "gen_ai.commitment.id", "")
+    rec["resource"]["attributes"]["service.name"] = "unknown_service"
+    s = summarise([rec])
+    assert (s["malformed_id_events"], s["events_without_id"], s["events_without_producer"]) == (1, 1, 0)
