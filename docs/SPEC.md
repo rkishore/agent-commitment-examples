@@ -779,10 +779,7 @@ Numbers are kept from v1 so existing references stay valid.
     does not resolve a message reference across two different conversation IDs).
 16. **Null identifier values.** Whether an identifier attribute present with a
     null value counts as missing or malformed (raised by rajeshsoma-git, who
-    deliberately left null out of his nine-event case). OpenTelemetry SDKs
-    generally do not record a null attribute value (not verified here against
-    the OpenTelemetry specification text), so this mostly concerns producers
-    that do not use an OpenTelemetry SDK, or JSON exports; to be settled with
+    deliberately left null out of his nine-event case); to be settled with
     maintainers.
     Not decided here; the prototype currently counts a null
     `gen_ai.commitment.id` as malformed, which is not a spec rule.
