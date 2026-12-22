@@ -23,7 +23,9 @@ Reading rules (SPEC v2.3.2 section 4, rules 2-4; docs/SPEC.md):
   `gen_ai.commitment.id` attribute is present but not an identifier. Those
   events are still read as events without an ID, so the count changes no other
   field or grouping. Only `gen_ai.commitment.id` is counted, not the message ID
-  or supersession attributes.
+  or supersession attributes. `missing_id_events` counts events with no
+  `gen_ai.commitment.id` attribute at all, so `missing_id_events` +
+  `malformed_id_events` == `events_without_id`.
 - Events without `gen_ai.commitment.id` carry no identity (rule 4). They are
   never merged, and identity is never inferred from description, due time,
   amount, type or recipient. Mixed input is reported as "N known commitments
@@ -95,14 +97,22 @@ def summarise(records: Iterable[dict]) -> dict:
     without_id = 0
     without_producer = 0
     malformed_id = 0
+    missing_id = 0
     for e in events:
         a = e.get("attributes") or {}
         producer = producer_of(e)
         cid, msg_id = ident(a, COMMITMENT_ID), ident(a, COMMITMENT_MESSAGE_ID)
         if msg_id is not None:
             message_refs.add((producer, msg_id))
-        if COMMITMENT_ID in a and cid is None:
-            malformed_id += 1  # present but not an identifier (rule 4); still read as no ID
+        if COMMITMENT_ID not in a:
+            missing_id += 1  # no gen_ai.commitment.id attribute at all
+        elif cid is None:
+            # Present but not an identifier (rule 4); still read as no ID.
+            # An attribute present with value null/None lands here, so this
+            # prototype counts it as malformed. Whether null is missing or
+            # malformed is an open question (SPEC v2.3.3 open question Q16), not a
+            # spec rule.
+            malformed_id += 1
         if cid is None:
             without_id += 1
             continue
@@ -149,6 +159,10 @@ def summarise(records: Iterable[dict]) -> dict:
         # producer error, SPEC v2.3.2 rule 4). Already counted in
         # events_without_id; reported separately, changes no other field.
         "malformed_id_events": malformed_id,
+        # Events with no gen_ai.commitment.id attribute at all. Already counted
+        # in events_without_id (missing + malformed == events_without_id);
+        # changes no other field.
+        "missing_id_events": missing_id,
     }
 
 

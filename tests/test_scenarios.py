@@ -17,6 +17,7 @@ def test_s1_repeated_vs_separate_counts(s1):
         "events_of_unknown_relationship": 0,
         "summary": "2 known commitments plus 0 events of unknown relationship",
         "malformed_id_events": 0,
+        "missing_id_events": 0,
     }
     ids = [e["attributes"]["gen_ai.commitment.id"] for e in commitment_events(out)]
     assert ids == ["C1", "C1", "C2"]

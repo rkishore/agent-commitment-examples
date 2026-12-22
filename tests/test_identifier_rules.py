@@ -166,8 +166,10 @@ def test_malformed_id_count_changes_no_grouping_in_any_order():
     for order in itertools.permutations(records):
         s = summarise(list(order))
         assert s["malformed_id_events"] == 3
-        assert {k: v for k, v in s.items() if k != "malformed_id_events"} == \
-            {k: v for k, v in base.items() if k != "malformed_id_events"}
+        assert (s["missing_id_events"], base["missing_id_events"]) == (1, 4)
+        split = ("malformed_id_events", "missing_id_events")
+        assert {k: v for k, v in s.items() if k not in split} == \
+            {k: v for k, v in base.items() if k not in split}
         assert message_reference_groups(list(order)) == base_groups
 
 

@@ -1,6 +1,6 @@
 # Provisional spec: `gen_ai.commitment` event (issue #866)
 
-Status: v2.3.2 (2026-12-21). Provisional draft for implementation in examples;
+Status: v2.3.3 (2026-12-22). Provisional draft for implementation in examples;
 not an OpenTelemetry document; names are placeholders for discussion
 in [#866](https://github.com/open-telemetry/semantic-conventions-genai/issues/866). Everything here is `development` stability. Names below are the
 single source of truth for the examples in this repository; implement them
@@ -11,6 +11,17 @@ References: #866 is [issue #866](https://github.com/open-telemetry/semantic-conv
 [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai). File paths such as
 `model/gen-ai/events.yaml`, `docs/README.md` and `AGENTS.md` refer to that
 repository, not to this one.
+
+Changes since v2.3.2 (from rajeshsoma-git's nine-event missing-versus-malformed
+case on issue #866). No rule changed; no YAML, attribute, enum member,
+requirement level or name changed:
+- The prototype's summary also reports `missing_id_events`, the events with no
+  `gen_ai.commitment.id` attribute at all, so missing plus malformed equals the
+  events without an ID. A test reproduces his case (2 missing, 4 malformed, 2
+  known commitments, 6 events of unknown relationship, the same in reversed
+  order).
+- New open question Q16: whether an identifier attribute whose value is null
+  counts as missing or malformed.
 
 Changes since v2.3.1 (from rajeshsoma-git's comment on issue #866: an absent
 ID can be legitimate, while a malformed one is a producer bug that a reader or
@@ -766,6 +777,15 @@ Numbers are kept from v1 so existing references stay valid.
     already-replaced ID (producer error or reinstated commitment); and whether a
     revision recorded in a different conversation should be referenceable (rule 2
     does not resolve a message reference across two different conversation IDs).
+16. **Null identifier values.** Whether an identifier attribute present with a
+    null value counts as missing or malformed (raised by rajeshsoma-git, who
+    deliberately left null out of his nine-event case). OpenTelemetry SDKs
+    generally do not record a null attribute value (not verified here against
+    the OpenTelemetry specification text), so this mostly concerns producers
+    that do not use an OpenTelemetry SDK, or JSON exports; to be settled with
+    maintainers.
+    Not decided here; the prototype currently counts a null
+    `gen_ai.commitment.id` as malformed, which is not a spec rule.
 
 ## 8. Sources
 
